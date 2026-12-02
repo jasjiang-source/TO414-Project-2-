@@ -129,8 +129,24 @@ logConfusionMatrix <- confusionMatrix(
 logConfusionMatrix
 ```
 
+
+# Example: Michigan is the best
+```{r}
+# Loading in example game pulled out before train/test split happened
+michigan_win <- readRDS("michigan_win_example.rds")
+
+# Using model to predict 
+michigan_prediction <- predict(finalLog, newdata = michigan_win,type = "response")
+
+michigan_prediction
+
+```
+For this game, the logistic regression predicts Colorado State losing, and Michigan winning. This is correct!
+
 ```{r}
 saveRDS(logConfusionMatrix, "logistic_confusion_v2.rds")
 saveRDS(madness_prob_stacked, "logistic_stacked_prob_v2.rds")
+saveRDS(michigan_prediction, "logistic_michigan_pred.rds")
+
 ```
 

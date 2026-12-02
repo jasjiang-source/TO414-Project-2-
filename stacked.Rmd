@@ -73,6 +73,36 @@ stacked_confusion <- confusionMatrix(
 
 stacked_confusion
 ```
+# Example: Michigan is the best
+```{r}
+#Load in the michigan game
+michigan_win <- readRDS("michigan_win_example.rds")
+
+# Loading in the probability results of each model for the Michigan game
+ann_mich <- readRDS("ann_michigan_pred.rds")
+knn_mich <- readRDS("knn_michigan_pred.rds")
+decision_tree_mich <- readRDS("tree_michigan_prediction.rds")
+svm_mich <- readRDS("svm_michigan_pred.rds")
+rf_mich <- readRDS("rf_michigan_pred.rds")
+logistic_mich <- readRDS("logistic_michigan_pred.rds")
+
+# creating data frame
+michigan_predictions <- data.frame(
+  ann_pred = as.numeric(ann_mich),
+  knn_pred = as.numeric(knn_mich),
+  decision_tree_pred = as.numeric(decision_tree_mich),
+  svm_pred = as.numeric(svm_mich),
+  rf_pred = as.numeric(rf_mich),
+  logistic_pred = as.numeric(logistic_mich)
+)
+
+michigan_predictions
+
+michigan_prediction <- predict(stacked_model, newdata = michigan_predictions)
+michigan_prediction
+
+```
+The stacked model predicts that Colorado State will lose against Michigan. This is correct! Michigan, 11th seed, pulls through as an underdog and beats the 6th seed Colorado State. 
 
 
 # Saving Files

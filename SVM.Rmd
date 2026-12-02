@@ -103,9 +103,23 @@ row.names(kernel_comparison) <- NULL
 kernel_comparison
 ```
 
+# Example: Michigan is the best
+```{r}
+# Loading in example game pulled out before train/test split happened
+michigan_win <- readRDS("michigan_win_example.rds")
+
+# Using model to predict 
+michigan_prediction <- predict(madness_classifier, michigan_win,type = "probabilities")[, "1"]
+
+michigan_prediction
+
+```
+The KNN model predicts a 47% chance that Colorado State will beat Michigan, or a rounded prediction that Michigan wins. This is correct!
+
 
 ```{r}
 saveRDS(madness_predictions, "svm_stacked_probability.rds")
 saveRDS(svm_confusion, "svm_confusion.rds")
+saveRDS(michigan_prediction, "svm_michigan_pred.rds")
 ```
 

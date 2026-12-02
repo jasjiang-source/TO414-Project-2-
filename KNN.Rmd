@@ -137,11 +137,48 @@ knn_prob_stacked <- ifelse(madness_final_knn == "1", knn_vote_share, 1 - knn_vot
 ```
 
 
+
+# Example: Michigan is the best
+```{r}
+# Predict the Michigan game 
+michigan_win <- readRDS("michigan_win_example.rds")
+
+# Use the same predictor columns and normalization as the KNN training data
+michigan_x <- michigan_win[, names(X_train), drop = FALSE]
+
+train_min <- sapply(X_train, min)
+train_max <- sapply(X_train, max)
+
+michigan_knn <- as.data.frame(
+  sweep(sweep(michigan_x, 2, train_min, "-"), 2, train_max - train_min, "/")
+)
+
+michigan_class <- class::knn(
+  train = knn_train,
+  test = michigan_knn,
+  cl = knn_train_labels,
+  k = best_k,
+  prob = TRUE
+)
+
+# Probability of class "1", matching knn_stacked_probability
+michigan_knn_probability <- ifelse(
+  michigan_class == "1",
+  attr(michigan_class, "prob"),
+  1 - attr(michigan_class, "prob")
+)
+
+michigan_knn_probability
+
+```
+The model predicts a 52% probability that Colorado state will win, which would be rounded to a 1 given a 0.5 threshold. This is WRONG. Michigan is the best, and won that game.
+
 # Saving relevant data files
 ```{r}
 
 saveRDS(knn_prob_stacked, "knn_stacked_probability.rds")
 saveRDS(knn_confusion_final, "knn_confusion.rds")
+saveRDS(michigan_knn_probability, "knn_michigan_pred.rds")
 
 
 ```

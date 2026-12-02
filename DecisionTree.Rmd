@@ -138,6 +138,11 @@ Boosting helps in every setup: accuracy rises from 1 to about 30 trials and then
 ```{r}
 final_pred <- predict(tree_tuned, madness_test)
 
+# Probability that team 1 wins, one value per test game, in the same order as testing_data.rds
+tree_prob_stacked <- as.vector(predict(tree_tuned, madness_test, type = "prob")[, "1"])
+summary(tree_prob_stacked)
+
+# looking at final confusion matrix using the 1/0 predictions
 final_confusion <- confusionMatrix(final_pred, madness_test$winner, positive = "1")
 final_confusion
 ```
@@ -201,12 +206,23 @@ Each box shows the predicted winner, the share of games in that group that each 
 
 The first split is on team 1's seed. When team 1 is a top-5 seed it wins 78% of the time, and 94% of the time when team 2 also played a weak schedule. When team 1 is seeded 6th or worse, the tree turns to team 2's strength (SRS): a strong team 2 wins 71% of those games. Seed sets the starting point, and team strength and schedule decide the closer games.
 
+# Example: Michigan is the best
+```{r}
+# Loading in example game pulled out before train/test split happened
+michigan_win <- readRDS("michigan_win_example.rds")
+
+# Using model to predict 
+michigan_prediction <- as.vector(predict(tree_tuned, michigan_win, type="prob")[, "1"])
+
+michigan_prediction
+
+```
+The decision tree predicts a 63% chance that Colorado state will beat Michigan, or a rounded prediction of "1", that Colorado state will win. This is wrong- Michigan wins!
+
 # Saving files for the stacked model
 ```{r}
-# Probability that team 1 wins, one value per test game, in the same order as testing_data.rds
-tree_prob_stacked <- as.vector(predict(tree_tuned, madness_test, type = "prob")[, "1"])
-summary(tree_prob_stacked)
 
 saveRDS(tree_prob_stacked, "tree_stacked_probability.rds")
 saveRDS(final_confusion, "tree_confusion.rds")
+saveRDS(michigan_prediction, "tree_michigan_prediction.rds")
 ```

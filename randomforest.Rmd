@@ -49,9 +49,23 @@ rf_confusion <- confusionMatrix(
 rf_confusion
 ```
 
+# Example: Michigan is the best
+```{r}
+# Loading in example game pulled out before train/test split happened
+michigan_win <- readRDS("michigan_win_example.rds")
+
+# Using model to predict 
+michigan_prediction <- predict(rf_model, michigan_win,type = "prob")[, "1"]
+
+michigan_prediction
+
+```
+The model predicts Colorado State winning against Michigan, which is wrong. Michigan beat them as the underdog. 
+
 # Saving relevant data files
 ```{r}
 saveRDS(rf_pred, "rf_stacked_probability.rds")
 saveRDS(rf_confusion, "rf_confusion.rds")
+saveRDS(michigan_prediction, "rf_michigan_pred.rds")
 
 ```
