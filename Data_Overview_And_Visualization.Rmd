@@ -390,7 +390,13 @@ dt_confusion <- readRDS("tree_confusion.rds")
 dt_confusion
 
 ```
-The decision tree model correctly predicted 359 winners, and 126 losers. It mistakenly predict 107 winners, false positives, and 90 losers, false negatives. The model had a decently strong accuracy, 71.11% and a lower luck-adjusted score of 0.3464. 
+```{r, include=FALSE}
+dt_table <- dt_confusion$table
+dt_test <- readRDS("testing_data.rds")
+seed_pick_accuracy <- mean(ifelse(dt_test$seed.1 <= dt_test$seed.2, 1, 0) == dt_test$winner)
+```
+
+The decision tree model, a boosted C5.0 model tuned with cross-validation, correctly predicted `r dt_table["1", "1"]` winners, and `r dt_table["0", "0"]` losers. It mistakenly predicted `r dt_table["1", "0"]` winners, false positives, and `r dt_table["0", "1"]` losers, false negatives. The model had an accuracy of `r round(100 * dt_confusion$overall["Accuracy"], 2)`% and a lower luck-adjusted score of `r round(dt_confusion$overall["Kappa"], 4)`. Simply picking the better seed on the same test games is right `r round(100 * seed_pick_accuracy, 2)`% of the time, so the tree `r ifelse(dt_confusion$overall["Accuracy"] > seed_pick_accuracy, "only just beats", "falls just short of")` the seed pick. It catches `r round(100 * dt_confusion$byClass["Sensitivity"], 1)`% of team 1 wins but only `r round(100 * dt_confusion$byClass["Specificity"], 1)`% of team 1 losses, so like the seeds it leans towards the favourite and misses many upsets. The most used variables are each team's strength of schedule, winning percentage and home and road records. 
 
 
 ## Stacked Model
