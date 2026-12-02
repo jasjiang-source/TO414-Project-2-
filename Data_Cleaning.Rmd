@@ -6,6 +6,7 @@ output: html_document
 ```{r}
 mmadness <- read.csv('ncaa_mbb_2001-2025_full.csv')
 
+
 #second half of the file is duplicates where the opposite team is "team 1", so removing (at Prof Kumar's suggestion)
 mmadness <- mmadness[1:1511, ]
 
@@ -35,8 +36,7 @@ mmadness$year <- NULL
 # some conferences are too small and can be only in one side of the train/testing so removing
 mmadness$conf.1 <- NULL
 mmadness$conf.2 <- NULL
-```
-```{r}
+
 # Count missing values in each column
 missing_counts <- colSums(is.na(mmadness))
 
@@ -46,6 +46,12 @@ mmadness <-
 
 # Check remaining missing values
 colSums(is.na(mmadness))
+
+# Choose column to use as a fun example later
+example_row <- mmadness[1294, ]
+
+# Remove the example line
+mmadness <- mmadness[-1294, ]
 
 mmadness <- na.omit(mmadness)
 
@@ -71,6 +77,7 @@ madness_test <- mmadness[-train_rows, ]
 saveRDS(mmadness, "clean_data_full.rds")
 saveRDS(madness_train, "training_data.rds")
 saveRDS(madness_test, "testing_data.rds")
+saveRDS(example_row, "michigan_win_example.rds")
 
 ```
 
