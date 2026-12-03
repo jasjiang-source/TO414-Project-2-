@@ -19,7 +19,7 @@ knitr::opts_chunk$set(echo = TRUE)
 * **Cost:** the amount we bet, $100 per game.
 * **Payout:** depends on the moneyline odds. If we lose, we lose the $100. If we win, we get the $100 back plus a payout:
   * Favorite (negative moneyline, e.g. −200): payout = 100 / |moneyline| × $100 (the moneyline without its minus sign), e.g. 100 / 200 × $100 = $50
-  * Underdog (positive moneyline, e.g. +150): payout = moneyline 
+  * Underdog (positive moneyline, e.g. +150): payout = moneyline  
 
 # Loading the data
 
