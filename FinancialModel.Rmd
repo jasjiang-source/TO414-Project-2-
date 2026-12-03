@@ -106,13 +106,13 @@ game_profit <- function(games) {
 }
 ```
 
-# Strategy 1: Bet every game
+# Betting on every game
 
 Bet $100 on the stacked model's pick in every game.
 
 ```{r}
-strategy1 <- bets
-profit(strategy1)
+model_bets <- bets
+profit(model_bets)
 ```
 
 For comparison, here's what happens if we ignore the model and always bet on
@@ -129,91 +129,51 @@ higher_seed$pick_ml <- ifelse(higher_seed$prediction == 1, higher_seed$ml.1, hig
 profit(higher_seed)
 ```
 
-# Strategy 2: Only bet when the odds are in our favor
-
-The moneyline also tells us how likely the sportsbook thinks a team is to win
-(its "implied probability"):
-
-* Favorite at −200: 200 / (200 + 100) = 66.7%
-* Underdog at +150: 100 / (150 + 100) = 40%
-
-The stacked model gives its own probability for each team. If our model thinks
-our pick is *more* likely to win than the sportsbook does, the bet is a good
-deal, so we take it. Otherwise we skip the game.
-
-```{r}
-implied_prob <- function(ml) {
-  ifelse(ml < 0, abs(ml) / (abs(ml) + 100), 100 / (ml + 100))
-}
-
-# the model's probability that the team we picked wins
-bets$model_prob <- ifelse(bets$prediction == 1, bets$prob_team1, 1 - bets$prob_team1)
-bets$book_prob <- implied_prob(bets$pick_ml)
-
-strategy2 <- bets[bets$model_prob > bets$book_prob, ]
-profit(strategy2)
-```
-
-The stacked model is a decision tree, so it only gives a few different
-probabilities:
-
-```{r}
-table(round(bets$model_prob, 3))
-```
-
 # Comparison
 
 ```{r}
-comparison <- rbind(profit(strategy1), profit(strategy2), profit(higher_seed))
-rownames(comparison) <- c("1. Bet every game", "2. Only good-odds bets", "Always bet the higher seed")
+comparison <- rbind(profit(model_bets), profit(higher_seed))
+rownames(comparison) <- c("Bet the stacked model's pick", "Always bet the higher seed")
 comparison
 ```
 
 ```{r}
-strategy1$profit <- game_profit(strategy1)
-strategy2$profit <- game_profit(strategy2)
+model_bets$profit <- game_profit(model_bets)
 higher_seed$profit <- game_profit(higher_seed)
 
-plot(cumsum(strategy1$profit), type = "s", col = "blue", lwd = 2,
-     ylim = range(c(0, cumsum(strategy1$profit), cumsum(strategy2$profit), cumsum(higher_seed$profit))),
+plot(cumsum(model_bets$profit), type = "s", col = "blue", lwd = 2,
+     ylim = range(c(0, cumsum(model_bets$profit), cumsum(higher_seed$profit))),
      xlab = "Number of bets", ylab = "Total profit ($)",
      main = "Running profit from $100 bets")
-lines(cumsum(strategy2$profit), type = "s", col = "darkgreen", lwd = 2)
 lines(cumsum(higher_seed$profit), type = "s", col = "gray50", lwd = 2)
 abline(h = 0, lty = 2)
-legend("topleft", legend = c("1. Bet every game", "2. Only good-odds bets", "Always bet the higher seed"),
-       col = c("blue", "darkgreen", "gray50"), lwd = 2, bty = "n")
+legend("topleft", legend = c("Bet the stacked model's pick", "Always bet the higher seed"),
+       col = c("blue", "gray50"), lwd = 2, bty = "n")
 ```
 
 Profit by year:
 
 ```{r}
-by_year <- merge(aggregate(profit ~ year, data = strategy1, FUN = sum),
-                 aggregate(profit ~ year, data = strategy2, FUN = sum),
-                 by = "year", all = TRUE, suffixes = c("_strategy1", "_strategy2"))
-by_year[is.na(by_year)] <- 0
-by_year$profit_strategy1 <- round(by_year$profit_strategy1)
-by_year$profit_strategy2 <- round(by_year$profit_strategy2)
+by_year <- merge(aggregate(profit ~ year, data = model_bets, FUN = sum),
+                 aggregate(profit ~ year, data = higher_seed, FUN = sum),
+                 by = "year", suffixes = c("_model", "_higher_seed"))
+by_year$profit_model <- round(by_year$profit_model)
+by_year$profit_higher_seed <- round(by_year$profit_higher_seed)
 by_year
 ```
 
 # Conclusion
 
 ```{r, include=FALSE}
-s1 <- profit(strategy1)
-s2 <- profit(strategy2)
-better <- ifelse(s1$net_profit > s2$net_profit, "Strategy 1 (bet every game)", "Strategy 2 (only good-odds bets)")
+mb <- profit(model_bets)
 hs <- profit(higher_seed)
-better_return <- ifelse(s1$return_pct > s2$return_pct, "Strategy 1", "Strategy 2")
 ```
 
-Betting $100 on every game the stacked model picked made **$`r s1$net_profit`**
-on `r s1$bets` bets (`r s1$return_pct`% return). Only taking bets where the
-model liked our pick more than the sportsbook did made **$`r s2$net_profit`**
-on `r s2$bets` bets (`r s2$return_pct`% return). **`r better`** made more money in total, but **`r better_return`** made more
-for every dollar we bet. For comparison, always betting on the higher seed
-`r ifelse(hs$net_profit >= 0, "made", "lost")` $`r abs(hs$net_profit)` on
-the same games.
+Betting $100 on every game the stacked model picked made **$`r mb$net_profit`**
+on `r mb$bets` bets (`r mb$return_pct`% return), picking `r mb$correct` of
+`r mb$bets` games correctly. For comparison, always betting on the higher seed
+`r ifelse(hs$net_profit >= 0, "made", "lost")` $`r abs(hs$net_profit)` on the
+same games (`r hs$correct` correct).
 
 # Caveats
 
