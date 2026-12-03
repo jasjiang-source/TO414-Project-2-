@@ -10,16 +10,44 @@ output:
     code_folding: hide
 ---
 
+```{r}
+library(caret)
+library(corrplot)
+library(gmodels)
+```
+
+# The Logistic Regression Model
+
+We build three logistic models and compare them:
+
+1. **Simple model:** every statistic for both teams, with no interactions.
+2. **Stepwise model:** a large model with many differences, interactions, and squared terms, trimmed down with backward stepwise selection.
+3. **Interactions model:** a model built on team 1 minus team 2 gaps for the variables our data visualization showed were important, plus seven interactions and three squared terms that the charts suggested, trimmed down with backward stepwise selection.
+
+At the end, we save the predictions so they can go into the group's stacked model.
+
 # Loading in the cleaned and split data
+
 ```{r}
 madness_train <- readRDS("training_data.rds")
 madness_test <- readRDS("testing_data.rds")
 all_games <- readRDS("clean_data_full.rds")
+
+# Number of games in each set
+nrow(madness_train)
+nrow(madness_test)
+
+# winner = 1 if team 1 won, 0 if team 2 won
+table(madness_test$winner)
+mean(madness_test$winner)
 ```
 
+There are 682 games in each set. In the test data, team 1 won 449 of the 682 games (65.8%), so a "model" that always picks team 1 would already be right 65.8% of the time.
 
-# Simple logistic model
-Starting off, I will make a simple logistic logistic model that includes all of the features in prediction.
+
+# Simple Logistic Model
+
+Starting off, we make a simple logistic model that includes all of the features. The winner variable uses every other column (both teams' seeds, the round, and about 44 season statistics for each team) as a predictor. Each variable gets one coefficient, and its effect is the same in every game.
 ```{r}
 #Creating a simple logistic model to predict churn from the training data
 simple_log_model <- glm(winner ~ ., data = madness_train, family = binomial)
@@ -37,9 +65,13 @@ confusionMatrix(as.factor(madness_pred_simple), as.factor(madness_test$winner), 
 
 ```
 
+Accuracy is 74.6%, which beats picking the better seed (71.4%). Kappa is 0.447, which means the model does moderately better than chance after accounting for team 1 winning most games. Sensitivity (how many team 1 wins it caught) is 78.6%, and specificity (how many team 2 wins it caught) is 67.0%.
+
 
 # Creating correlation matrix to guide optimization
-Now I will explore how the data are correlated to see what interactions may improve our logistic model. The correlation plot will be evaluated using the entire data-set. 
+
+ow we explore how the variables are correlated with each other to see what interactions may improve our logistic model and which variables overlap. The correlation plot uses the entire data set.
+
 ```{r}
 # Correlations among all dummy-coded features
 correlations <- cor(all_games, use = "pairwise.complete.obs")
@@ -116,6 +148,10 @@ finalLog <- step(big_logmodel, direction = "backward", trace = 0)
 summary(finalLog)
 ```
 
+**Comment:** Stepwise selection kept 51 terms. It kept the seed gap, win % gap, and strength of schedule gap, which are all highly significant, and four interactions: SRS gap * schedule gap, effective FG % gap * free throw rate gap, rebounding gap * opponents' rebounding gap, and opponents' FG % gap * opponents' points gap, plus the bench interaction. However, this only looks at the training data, and with 51 terms for 682 games there is a real risk of overfitting, so the test data is the real check.
+
+## Predicting on the test data
+
 ```{r}
 madness_prob_stacked <- predict(finalLog, newdata = madness_test, type = "response")
 madness_pred_finalLog <- ifelse(madness_prob_stacked >= 0.5, 1, 0)
@@ -129,24 +165,191 @@ logConfusionMatrix <- confusionMatrix(
 logConfusionMatrix
 ```
 
+**Comment:** The stepwise model is only slightly better than the simple model on the test data. Accuracy is 75.2% and Kappa is 0.459, compared with 74.6% and 0.447 for the simple model. Sensitivity is 79.3% and specificity is 67.4%. The large drop in AIC turned into only 4 more correct games out of 682, which tells us that much of the improvement on the training data was the model fitting noise in those specific games. 
+
+# Logistic model with interactions from our data visualization
+
+The stepwise model searched through many interactions, but most of them were picked by trial and error rather than by what we saw in the data. For our third model, we go back to our data visualization and build the model that way, meticulously selecting variable interactions and squared terms we believe will create accurate outcomes. 
+
+### Creating the team gap variables
+
+What decides a game is how a team compares to its opponent, so we turn each statistic into a **gap**: team 1's value minus team 2's value. For example, `srs_gap` is team 1's SRS minus team 2's SRS. Using one gap instead of two separate columns also cuts the number of predictors in half.
+
+We only keep the variables that our charts showed are related to winning: seed, SRS, strength of schedule, win %, RSCI (recruiting), effective FG %, turnover %, rebounding %, opponents' FG % (defense), and height, plus the variables needed for the interactions below (3-point %, share of shots from 3, block %, experience, and round). We leave out true shooting %, FG %, and offensive rating because they are almost the same as effective FG % (correlations of 0.87 to 0.96), and we leave out pace because it showed no relationship with winning.
+
+```{r}
+# Function that turns a games data frame into team 1 minus team 2 gaps
+make_gaps <- function(games) {
+  data.frame(
+    winner = games$winner,
+    round = games$round,
+    seed_gap = games$seed.1 - games$seed.2,
+    srs_gap = games$srs.1 - games$srs.2,
+    sos_gap = games$sos.1 - games$sos.2,
+    win_pct_gap = games$win_pct.1 - games$win_pct.2,
+    rsci_pct_gap = games$rsci_pct.1 - games$rsci_pct.2,
+    exp_avg_gap = games$exp_avg.1 - games$exp_avg.2,
+    efg_pct_gap = games$efg_pct.1 - games$efg_pct.2,
+    fg3_pct_gap = games$fg3_pct.1 - games$fg3_pct.2,
+    fg3a_per_fga_pct_gap = games$fg3a_per_fga_pct.1 - games$fg3a_per_fga_pct.2,
+    tov_pct_gap = games$tov_pct.1 - games$tov_pct.2,
+    trb_pct_gap = games$trb_pct.1 - games$trb_pct.2,
+    height_avg_gap = games$height_avg.1 - games$height_avg.2,
+    blk_pct_gap = games$blk_pct.1 - games$blk_pct.2,
+    fg_pct_opp_gap = games$fg_pct_opp.1 - games$fg_pct_opp.2)
+}
+
+# Gap versions of the training and test data
+gap_train <- make_gaps(madness_train)
+gap_test <- make_gaps(madness_test)
+
+names(gap_train)
+```
+
+**Comment:** A positive gap means team 1 has more of that stat. For seed, turnover %, and opponents' FG %, a lower number is better, so a positive gap there means team 1 is **worse** (for example, `seed_gap` = 5 means team 1 is seeded 5 spots lower than team 2).
+
+### Creating the base gap model
+
+We start with the simplest model with every gap and no interactions.
+
+```{r}
+# winner ~ . uses every gap and the round as predictors
+gap_model <- glm(winner ~ ., data = gap_train, family = "binomial")
+summary(gap_model)
+
+# Kappa of the base gap model on the test set (0.5 cutoff), to compare against later
+gap_model_bin <- ifelse(predict(gap_model, gap_test, type = "response") >= 0.5, 1, 0)
+confusionMatrix(as.factor(gap_model_bin), as.factor(gap_test$winner), positive = "1")$overall["Kappa"]
+```
+
+**Comment:** With only 15 predictors, this model already does better on the test data than the simple model with 91 (test Kappa of 0.469 vs. 0.447). The win % gap, strength of schedule gap, and seed gap are all highly significant (p < 0.001), which matches our charts. Choosing variables based on our data visualization, instead of including everything, already helps.
+
+## Adding interactions and squared terms
+
+**Interactions:** An interaction lets the effect of one variable depend on another. In basketball terms, it asks "does this strength matter more (or less) when the team also has that strength?" Multiplying two gaps together creates a term that is large only when **both** gaps are large, so the model can reward combinations that are worth more than the two parts added together.
+
+1. **Seed gap * SRS gap (team strength depends on the matchup).** A seed is a label the selection committee gives a team in March, while SRS is a rating of how well the team actually played all season, adjusted for its opponents. When a 1 seed plays a 16 seed, both measures agree, so knowing the SRS adds almost nothing. When a 6 seed plays a 3 seed, the seeds are only a rough ranking, and those two teams may be nearly equal or even reversed in real strength. A 6 seed that is secretly as good as a 3 seed is exactly the kind of team that wins as an underdog. So, how much the strength gap matters should depend on the seed gap. Our seed gap chart backed this up: picking the higher-SRS team beat picking the better seed only when the seeds were close.
+
+2. **Win % gap * strength of schedule gap (who did you beat?).** A 28-4 record means very different things for a team in a small conference that played weak opponents and a team in the Big Ten that played ranked teams every week. Win % says how often a team won, and strength of schedule says against who. Winning a lot is only impressive if the opponents were good, so a high win % should count for more when the schedule was hard.
+
+3. **3-point % gap * share of shots from 3 gap (making threes only matters if you take them).** A team that shoots 40% from three but rarely shoots threes barely benefits from that skill, because only a few of its points come from deep. A team that takes half of its shots from three lives and dies by that percentage: if it is hot it can beat anyone, and if it is cold it scores very little. So the value of a good 3-point percentage grows with how many threes a team takes, and a team that takes a lot of threes but makes few is actually hurting itself.
+
+4. **Block % gap * opponents' FG % gap (defending inside and outside).** Blocks come from tall rim protectors and stop easy shots near the basket. Opponents' FG % measures the whole defense, including guarding the perimeter. A team that only protects the rim can be beaten by outside shooting, and a team that only guards the perimeter can be beaten inside. A team that does both leaves the opponent no easy shots anywhere, which should be worth more than either strength alone.
+
+5. **Rebounding % gap * height gap (size helps you rebound, and rebounding uses your size).** Rebounding decides who gets the ball after a miss, and every extra rebound is an extra possession. Taller players reach more rebounds, but height alone is not enough: a tall team that doesn't box out wastes its size, while a smaller team that hustles can still win the boards. A team that is both taller and a strong rebounding team should dominate the extra possessions, especially in close tournament games.
+
+6. **Experience gap * RSCI (recruiting) gap (is the roster old, talented, or both?).** Experience helps in pressure situations, since older players have played in big games before. But an older roster with little talent is still a weak team, and a young roster full of top recruits (like many Kentucky and Duke teams) can win because of pure talent. The value of experience should therefore depend on talent: experience matters most when the players are also talented, and a talented young team may not need it as much.
+
+7. **Round * seed gap (seeds matter less as the tournament goes on).** In the Round of 64, a 1 seed can face a 16 seed, which is a huge mismatch. By the Sweet 16 and Elite 8, every team left has already won two or three tournament games, so even the "underdogs" are good teams playing well at the right time. A seed gap of 5 means less between two teams that have both survived to the Elite 8 than it does on the first day, so the effect of the seed gap should shrink in later rounds.
+
+**Squared terms:** A squared term lets a gap have a curved effect instead of a straight line. In basketball, the difference between two teams does not add up evenly. Going from a seed gap of 0 to 4 turns a coin flip into a clear favorite, but going from 11 to 15 barely changes anything, because a heavy favorite is already very likely to win, and it cannot get much more likely than that. The same is true for team strength and win %: Once one team is much better, being even more better adds very little. We add squared terms for the seed gap, the SRS gap, and the win % gap, the three main measures of how much better one team is. 
+
+## Logistic Regression Model with Interactions & Squared Terms
+
+```{r}
+int_logmodel <- glm(winner ~ . + seed_gap * srs_gap + win_pct_gap * sos_gap + fg3_pct_gap * fg3a_per_fga_pct_gap +
+                      blk_pct_gap * fg_pct_opp_gap + trb_pct_gap * height_avg_gap + exp_avg_gap * rsci_pct_gap +
+                      round * seed_gap +
+                      I(seed_gap^2) + I(srs_gap^2) + I(win_pct_gap^2),
+                    data = gap_train, family = "binomial")
+summary(int_logmodel)
+
+# Kappa of the interaction model on the test set (0.5 cutoff)
+int_logmodel_bin <- ifelse(predict(int_logmodel, gap_test, type = "response") >= 0.5, 1, 0)
+confusionMatrix(as.factor(int_logmodel_bin), as.factor(gap_test$winner), positive = "1")$overall["Kappa"]
+```
+
+**Comment:** Adding 7 interactions and 3 squared terms raises the test Kappa slightly, from 0.469 to 0.494 and none of the new terms are significant on their own. With 25 terms and 682 training games, many of these terms are adding noise, so the next step is to remove the ones that don't help.
+
+## Backward stepwise selection on the interaction model
+
+```{r}
+int_step <- step(int_logmodel, direction = "backward", trace = 0)
+summary(int_step)
+```
+
+**Comment:** Backward stepwise selection removes, one at a time, whichever term lowers AIC the most, and stops when removing anything would make AIC worse. The final model keeps only 8 terms: the seed, SRS, strength of schedule, win %, experience, rebounding, and opponents' FG % gaps, and one interaction, **seed gap * SRS gap**, which is significant (p = 0.009). All three squared terms were removed, so a straight-line effect is enough once the other gaps are in the model.
+
+```{r}
+gap_step <- step(gap_model, direction = "backward", trace = 0)
+AIC(gap_step)
+gap_step_bin <- ifelse(predict(gap_step, gap_test, type = "response") >= 0.5, 1, 0)
+confusionMatrix(as.factor(gap_step_bin), as.factor(gap_test$winner), positive = "1")$overall["Kappa"]
+```
+
+**Comment:** Without the interactions, stepwise selection gets an AIC of 590 and a test Kappa of 0.468, compared with 585 and 0.512 when the interactions were included. So the interactions were worth adding once the useless ones were removed.
+
+### Predicting on the test data
+
+```{r}
+# Predicted probability that team 1 wins each test game
+madness_prob_int <- predict(int_step, newdata = gap_test, type = "response")
+
+# Predict team 1 wins (1) when the probability is 0.5 or higher
+madness_pred_int <- ifelse(madness_prob_int >= 0.5, 1, 0)
+```
+
+## Confusion matrix and interpretation
+
+```{r}
+# Rows = actual winner, columns = predicted winner
+CrossTable(x = gap_test$winner, y = madness_pred_int, prop.chisq = FALSE)
+
+intConfusionMatrix <- confusionMatrix(
+  as.factor(madness_pred_int),
+  as.factor(gap_test$winner),
+  positive = "1")
+
+intConfusionMatrix
+```
+
+**Comment:** The interactions model is the most accurate of the three. Accuracy is 78.2%, which is 6.8 percentage points better than picking the better seed (71.4%) and 3.5 points better than the simple model. Kappa is 0.512, the highest of the three. Sensitivity is 84.0% and specificity is 67.0%. This model makes 24 fewer mistakes than the simple model, and all of the improvement comes from the team 1 wins it catches, without giving up any of the team 2 wins.
+
+**Comment:** All three logistic models beat picking the better seed (71.4%), which answers our business question: season statistics do carry information that the seeds miss.
+
+**Simple (91 terms):** AIC 645, accuracy 74.6%, Kappa 0.447, sensitivity 78.6%, specificity 67.0%.
+**Stepwise (51 terms):** AIC 561, accuracy 75.2%, Kappa 0.459, sensitivity 79.3%, specificity 67.4%.
+**Interactions (8 terms):** AIC 585, accuracy 78.2%, Kappa 0.512, sensitivity 84.0%, specificity 67.0%.
+
+The stepwise model has the lowest AIC, but AIC only measures the fit on the training data, and with 51 terms it does not hold up as well on new games. The interactions model is the simplest, the easiest to explain (every term comes from a chart and has a basketball reason behind it), and the most accurate on the test data, so we recommend it as our main logistic model. We still save the stepwise model's predictions as before, so the group can test both in the stacked model.
+
 
 # Example: Michigan is the best
+
+As an example, we use the 2022 Round of 64 game between 6 seed Colorado State (team 1) and 11 seed Michigan (team 2). Michigan won, so this was an underdog win. This game is in the test data, so none of the models were trained on it.
+
 ```{r}
 # Loading in example game pulled out before train/test split happened
 michigan_win <- readRDS("michigan_win_example.rds")
+michigan_win[, c("seed.1", "seed.2", "winner", "srs.1", "srs.2", "win_pct.1", "win_pct.2", "sos.1", "sos.2")]
 
-# Using model to predict 
-michigan_prediction <- predict(finalLog, newdata = michigan_win,type = "response")
+# The interactions model needs the gap variables too
+michigan_gaps <- make_gaps(michigan_win)
 
+# Probability that team 1 (Colorado State) wins, from each model
+predict(simple_log_model, newdata = michigan_win, type = "response")
+
+michigan_prediction <- predict(finalLog, newdata = michigan_win, type = "response")
 michigan_prediction
 
+michigan_prediction_int <- predict(int_step, newdata = michigan_gaps, type = "response")
+michigan_prediction_int
 ```
 For this game, the logistic regression predicts Colorado State losing, and Michigan winning. This is correct!
+
+**Comment:** The simple model gives Colorado State a 31% chance of winning and the stepwise model gives it 25%, so both correctly predict Michigan winning. This is correct! Even though Colorado State had the better seed and a much better record (80.6% vs. 55.9%), Michigan played a far harder schedule (SOS of 11.02 vs. 4.77) and had the higher SRS (14.26 vs. 11.51). This is exactly the kind of game where the seed is wrong and the team statistics are right.
+
+The interactions model gives Colorado State a 55% chance, so it narrowly misses this one.This is a good reminder that the most accurate model overall will not be right in every game, and is one reason to combine models in the stacked model.
+
 
 ```{r}
 saveRDS(logConfusionMatrix, "logistic_confusion_v2.rds")
 saveRDS(madness_prob_stacked, "logistic_stacked_prob_v2.rds")
 saveRDS(michigan_prediction, "logistic_michigan_pred.rds")
 
+# Interactions model
+saveRDS(intConfusionMatrix, "logistic_interactions_confusion.rds")
+saveRDS(madness_prob_int, "logistic_interactions_stacked_prob.rds")
+saveRDS(michigan_prediction_int, "logistic_interactions_michigan_pred.rds")
 ```
 
