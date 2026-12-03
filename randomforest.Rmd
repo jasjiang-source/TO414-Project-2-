@@ -21,7 +21,7 @@ madness_test <- readRDS("testing_data.rds")
 library(randomForest)
 
 set.seed(12345)
-rf_model <- randomForest(as.factor(winner) ~ ., data = madness_train, ntree = 100)
+rf_model <- randomForest(as.factor(winner) ~ ., data = madness_train, ntree = 500)
 
 importance(rf_model)
 
