@@ -17,19 +17,13 @@ knitr::opts_chunk$set(echo = TRUE)
 
 * We bet $100 on the team our stacked model predicts will win each game.
 * **Cost:** the amount we bet, $100 per game.
-* **Payout:** depends on the moneyline odds. If we lose, we lose the $100. If we
-  win, we get the $100 back plus a payout:
-  * Favorite (negative moneyline, e.g. −200): payout = 100 / 200 × $100 = $50
-  * Underdog (positive moneyline, e.g. +150): payout = $150
+* **Payout:** depends on the moneyline odds. If we lose, we lose the $100. If we win, we get the $100 back plus a payout:
+  * Favorite (negative moneyline, e.g. −200): payout = 100 / moneyline × $100
+  * Underdog (positive moneyline, e.g. +150): payout = moneyline 
 
 # Loading the data
 
-The stacked model's predictions come from `stacked.Rmd`. The betting odds come
-from `tournament_odds.csv`: closing moneylines for every tournament game from
-2008 to 2021, from the
-[Sportsbook Review odds archive](https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm).
-We couldn't find free odds for 2001–2007 or 2022–2025, so we can only bet on
-games from 2008–2021.
+The stacked model's predictions come from `stacked.Rmd`. The betting odds come from `tournament_odds.csv`, which contains the closing moneylines for every tournament game from 2008 to 2021, as listed in the [Sportsbook Review odds archive](https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm). We couldn't find free odds for 2001–2007 or 2022–2025, so we can only bet on games from 2008–2021.
 
 ```{r}
 stacked_results <- readRDS("stacked_predictions.rds")
