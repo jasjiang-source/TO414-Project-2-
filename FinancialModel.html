@@ -1600,17 +1600,18 @@ game.</li>
 <li><strong>Payout:</strong> depends on the moneyline odds. If we lose,
 we lose the $100. If we win, we get the $100 back plus a payout:
 <ul>
-<li>Favorite (negative moneyline, e.g. −200): payout = 100 / 200 × $100
-= $50</li>
-<li>Underdog (positive moneyline, e.g. +150): payout = $150</li>
+<li>Favorite (negative moneyline, e.g. −200): payout = 100 / moneyline ×
+$100</li>
+<li>Underdog (positive moneyline, e.g. +150): payout = moneyline</li>
 </ul></li>
 </ul>
 </div>
 <div id="loading-the-data" class="section level1">
 <h1>Loading the data</h1>
 <p>The stacked model’s predictions come from <code>stacked.Rmd</code>.
-The betting odds come from <code>tournament_odds.csv</code>: closing
-moneylines for every tournament game from 2008 to 2021, from the <a href="https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm">Sportsbook
+The betting odds come from <code>tournament_odds.csv</code>, which
+contains the closing moneylines for every tournament game from 2008 to
+2021, as listed in the <a href="https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm">Sportsbook
 Review odds archive</a>. We couldn’t find free odds for 2001–2007 or
 2022–2025, so we can only bet on games from 2008–2021.</p>
 <pre class="r"><code>stacked_results &lt;- readRDS(&quot;stacked_predictions.rds&quot;)
@@ -1628,10 +1629,30 @@ bets &lt;- bets[order(bets$year, bets$round), ]
 # the moneyline for the team we picked
 bets$pick_ml &lt;- ifelse(bets$prediction == 1, bets$ml.1, bets$ml.2)
 
-nrow(stacked_results)  # games the stacked model predicted</code></pre>
-<pre><code>## [1] 205</code></pre>
-<pre class="r"><code>nrow(bets)             # of those, games with betting odds</code></pre>
-<pre><code>## [1] 124</code></pre>
+# how many games we can bet on
+game_counts &lt;- data.frame(
+  Games = c(&quot;Games the stacked model predicted&quot;, &quot;Games with betting odds (2008-2021)&quot;),
+  Count = c(nrow(stacked_results), nrow(bets))
+)
+knitr::kable(game_counts)</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th align="left">Games</th>
+<th align="right">Count</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">Games the stacked model predicted</td>
+<td align="right">205</td>
+</tr>
+<tr class="even">
+<td align="left">Games with betting odds (2008-2021)</td>
+<td align="right">124</td>
+</tr>
+</tbody>
+</table>
 </div>
 <div id="profit-function" class="section level1">
 <h1>Profit function</h1>
@@ -1664,6 +1685,26 @@ favorites and underdogs differently. Then we subtract the total cost
              net_profit = round(net),
              return_pct = round(net / total_cost * 100, 1))
 }</code></pre>
+<p>To make the results easier to read, <code>nice_table()</code> turns
+the output of <code>profit()</code> into a formatted table, with dollar
+signs, commas and percentages:</p>
+<pre class="r"><code># turns a number into dollars, e.g. 4031 -&gt; &quot;$4,031&quot; and -81 -&gt; &quot;-$81&quot;
+dollars &lt;- function(x) {
+  paste0(ifelse(x &lt; 0, &quot;-$&quot;, &quot;$&quot;), format(abs(x), big.mark = &quot;,&quot;, trim = TRUE))
+}
+
+nice_table &lt;- function(results) {
+  data.frame(
+    Bets = results$bets,
+    Correct = paste0(results$correct, &quot; (&quot;, round(results$correct / results$bets * 100, 1), &quot;%)&quot;),
+    `Total bet` = dollars(results$total_cost),
+    `Total returned` = dollars(results$total_returned),
+    `Net profit` = dollars(results$net_profit),
+    `Return on money bet` = paste0(results$return_pct, &quot;%&quot;),
+    row.names = rownames(results),
+    check.names = FALSE
+  )
+}</code></pre>
 <p>We also want the profit from each single game, for the chart and the
 by-year table:</p>
 <pre class="r"><code>game_profit &lt;- function(games) {
@@ -1685,9 +1726,37 @@ by-year table:</p>
 <h1>Betting on every game</h1>
 <p>Bet $100 on the stacked model’s pick in every game.</p>
 <pre class="r"><code>model_bets &lt;- bets
-profit(model_bets)</code></pre>
-<pre><code>##   bets correct total_cost total_returned net_profit return_pct
-## 1  124      98      12400          16431       4031       32.5</code></pre>
+knitr::kable(nice_table(profit(model_bets)), row.names = FALSE, align = &quot;rrrrrr&quot;)</code></pre>
+<table>
+<colgroup>
+<col width="7%" />
+<col width="12%" />
+<col width="14%" />
+<col width="21%" />
+<col width="15%" />
+<col width="28%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="right">Bets</th>
+<th align="right">Correct</th>
+<th align="right">Total bet</th>
+<th align="right">Total returned</th>
+<th align="right">Net profit</th>
+<th align="right">Return on money bet</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="right">124</td>
+<td align="right">98 (79%)</td>
+<td align="right">$12,400</td>
+<td align="right">$16,431</td>
+<td align="right">$4,031</td>
+<td align="right">32.5%</td>
+</tr>
+</tbody>
+</table>
 <p>For comparison, here’s what happens if we ignore the model and always
 bet on the higher seed (the team with the lower seed number). When both
 teams have the same seed, which can happen in the Final Four and
@@ -1697,21 +1766,86 @@ higher_seed$prediction &lt;- ifelse(higher_seed$seed.1 &lt; higher_seed$seed.2, 
                           ifelse(higher_seed$seed.1 &gt; higher_seed$seed.2, 0,
                           ifelse(higher_seed$ml.1 &lt; higher_seed$ml.2, 1, 0)))
 higher_seed$pick_ml &lt;- ifelse(higher_seed$prediction == 1, higher_seed$ml.1, higher_seed$ml.2)
-profit(higher_seed)</code></pre>
-<pre><code>##   bets correct total_cost total_returned net_profit return_pct
-## 1  124      88      12400          12319        -81       -0.7</code></pre>
+knitr::kable(nice_table(profit(higher_seed)), row.names = FALSE, align = &quot;rrrrrr&quot;)</code></pre>
+<table>
+<colgroup>
+<col width="7%" />
+<col width="12%" />
+<col width="14%" />
+<col width="21%" />
+<col width="15%" />
+<col width="28%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="right">Bets</th>
+<th align="right">Correct</th>
+<th align="right">Total bet</th>
+<th align="right">Total returned</th>
+<th align="right">Net profit</th>
+<th align="right">Return on money bet</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="right">124</td>
+<td align="right">88 (71%)</td>
+<td align="right">$12,400</td>
+<td align="right">$12,319</td>
+<td align="right">-$81</td>
+<td align="right">-0.7%</td>
+</tr>
+</tbody>
+</table>
 </div>
 <div id="comparison" class="section level1">
 <h1>Comparison</h1>
 <pre class="r"><code>comparison &lt;- rbind(profit(model_bets), profit(higher_seed))
 rownames(comparison) &lt;- c(&quot;Bet the stacked model&#39;s pick&quot;, &quot;Always bet the higher seed&quot;)
-comparison</code></pre>
-<pre><code>##                              bets correct total_cost total_returned net_profit
-## Bet the stacked model&#39;s pick  124      98      12400          16431       4031
-## Always bet the higher seed    124      88      12400          12319        -81
-##                              return_pct
-## Bet the stacked model&#39;s pick       32.5
-## Always bet the higher seed         -0.7</code></pre>
+comparison_table &lt;- cbind(Strategy = rownames(comparison), nice_table(comparison))
+knitr::kable(comparison_table, row.names = FALSE, align = &quot;lrrrrrr&quot;)</code></pre>
+<table>
+<colgroup>
+<col width="29%" />
+<col width="5%" />
+<col width="9%" />
+<col width="10%" />
+<col width="15%" />
+<col width="11%" />
+<col width="20%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th align="left">Strategy</th>
+<th align="right">Bets</th>
+<th align="right">Correct</th>
+<th align="right">Total bet</th>
+<th align="right">Total returned</th>
+<th align="right">Net profit</th>
+<th align="right">Return on money bet</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">Bet the stacked model’s pick</td>
+<td align="right">124</td>
+<td align="right">98 (79%)</td>
+<td align="right">$12,400</td>
+<td align="right">$16,431</td>
+<td align="right">$4,031</td>
+<td align="right">32.5%</td>
+</tr>
+<tr class="even">
+<td align="left">Always bet the higher seed</td>
+<td align="right">124</td>
+<td align="right">88 (71%)</td>
+<td align="right">$12,400</td>
+<td align="right">$12,319</td>
+<td align="right">-$81</td>
+<td align="right">-0.7%</td>
+</tr>
+</tbody>
+</table>
 <pre class="r"><code>model_bets$profit &lt;- game_profit(model_bets)
 higher_seed$profit &lt;- game_profit(higher_seed)
 
@@ -1728,23 +1862,121 @@ legend(&quot;topleft&quot;, legend = c(&quot;Bet the stacked model&#39;s pick&qu
 <pre class="r"><code>by_year &lt;- merge(aggregate(profit ~ year, data = model_bets, FUN = sum),
                  aggregate(profit ~ year, data = higher_seed, FUN = sum),
                  by = &quot;year&quot;, suffixes = c(&quot;_model&quot;, &quot;_higher_seed&quot;))
-by_year$profit_model &lt;- round(by_year$profit_model)
-by_year$profit_higher_seed &lt;- round(by_year$profit_higher_seed)
-by_year</code></pre>
-<pre><code>##    year profit_model profit_higher_seed
-## 1  2008          297               -158
-## 2  2009          -44                -27
-## 3  2010          278               -141
-## 4  2011          121                290
-## 5  2012          469               -146
-## 6  2013           56               -132
-## 7  2014          893               -147
-## 8  2015           44                196
-## 9  2016          718                518
-## 10 2017          369                216
-## 11 2018          705                245
-## 12 2019         -214               -473
-## 13 2021          340               -320</code></pre>
+games_per_year &lt;- aggregate(profit ~ year, data = model_bets, FUN = length)
+
+year_table &lt;- data.frame(
+  Year = by_year$year,
+  Games = games_per_year$profit,
+  `Stacked model` = dollars(round(by_year$profit_model)),
+  `Higher seed` = dollars(round(by_year$profit_higher_seed)),
+  check.names = FALSE
+)
+
+# add a total row at the bottom
+year_table &lt;- rbind(year_table,
+                    data.frame(Year = &quot;Total&quot;,
+                               Games = sum(games_per_year$profit),
+                               `Stacked model` = dollars(round(sum(model_bets$profit))),
+                               `Higher seed` = dollars(round(sum(higher_seed$profit))),
+                               check.names = FALSE))
+
+knitr::kable(year_table, align = &quot;lrrr&quot;)</code></pre>
+<table>
+<thead>
+<tr class="header">
+<th align="left">Year</th>
+<th align="right">Games</th>
+<th align="right">Stacked model</th>
+<th align="right">Higher seed</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td align="left">2008</td>
+<td align="right">10</td>
+<td align="right">$297</td>
+<td align="right">-$158</td>
+</tr>
+<tr class="even">
+<td align="left">2009</td>
+<td align="right">12</td>
+<td align="right">-$44</td>
+<td align="right">-$27</td>
+</tr>
+<tr class="odd">
+<td align="left">2010</td>
+<td align="right">11</td>
+<td align="right">$278</td>
+<td align="right">-$141</td>
+</tr>
+<tr class="even">
+<td align="left">2011</td>
+<td align="right">9</td>
+<td align="right">$121</td>
+<td align="right">$290</td>
+</tr>
+<tr class="odd">
+<td align="left">2012</td>
+<td align="right">9</td>
+<td align="right">$469</td>
+<td align="right">-$146</td>
+</tr>
+<tr class="even">
+<td align="left">2013</td>
+<td align="right">4</td>
+<td align="right">$56</td>
+<td align="right">-$132</td>
+</tr>
+<tr class="odd">
+<td align="left">2014</td>
+<td align="right">11</td>
+<td align="right">$893</td>
+<td align="right">-$147</td>
+</tr>
+<tr class="even">
+<td align="left">2015</td>
+<td align="right">7</td>
+<td align="right">$44</td>
+<td align="right">$196</td>
+</tr>
+<tr class="odd">
+<td align="left">2016</td>
+<td align="right">9</td>
+<td align="right">$718</td>
+<td align="right">$518</td>
+</tr>
+<tr class="even">
+<td align="left">2017</td>
+<td align="right">15</td>
+<td align="right">$369</td>
+<td align="right">$216</td>
+</tr>
+<tr class="odd">
+<td align="left">2018</td>
+<td align="right">9</td>
+<td align="right">$705</td>
+<td align="right">$245</td>
+</tr>
+<tr class="even">
+<td align="left">2019</td>
+<td align="right">10</td>
+<td align="right">-$214</td>
+<td align="right">-$473</td>
+</tr>
+<tr class="odd">
+<td align="left">2021</td>
+<td align="right">8</td>
+<td align="right">$340</td>
+<td align="right">-$320</td>
+</tr>
+<tr class="even">
+<td align="left">Total</td>
+<td align="right">124</td>
+<td align="right">$4,031</td>
+<td align="right">-$81</td>
+</tr>
+</tbody>
+</table>
 </div>
 <div id="conclusion" class="section level1">
 <h1>Conclusion</h1>

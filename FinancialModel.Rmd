@@ -41,8 +41,12 @@ bets <- bets[order(bets$year, bets$round), ]
 # the moneyline for the team we picked
 bets$pick_ml <- ifelse(bets$prediction == 1, bets$ml.1, bets$ml.2)
 
-nrow(stacked_results)  # games the stacked model predicted
-nrow(bets)             # of those, games with betting odds
+# how many games we can bet on
+game_counts <- data.frame(
+  Games = c("Games the stacked model predicted", "Games with betting odds (2008-2021)"),
+  Count = c(nrow(stacked_results), nrow(bets))
+)
+knitr::kable(game_counts)
 ```
 
 # Profit function
@@ -80,6 +84,29 @@ profit <- function(games) {
 }
 ```
 
+To make the results easier to read, `nice_table()` turns the output of
+`profit()` into a formatted table, with dollar signs, commas and percentages:
+
+```{r}
+# turns a number into dollars, e.g. 4031 -> "$4,031" and -81 -> "-$81"
+dollars <- function(x) {
+  paste0(ifelse(x < 0, "-$", "$"), format(abs(x), big.mark = ",", trim = TRUE))
+}
+
+nice_table <- function(results) {
+  data.frame(
+    Bets = results$bets,
+    Correct = paste0(results$correct, " (", round(results$correct / results$bets * 100, 1), "%)"),
+    `Total bet` = dollars(results$total_cost),
+    `Total returned` = dollars(results$total_returned),
+    `Net profit` = dollars(results$net_profit),
+    `Return on money bet` = paste0(results$return_pct, "%"),
+    row.names = rownames(results),
+    check.names = FALSE
+  )
+}
+```
+
 We also want the profit from each single game, for the chart and the
 by-year table:
 
@@ -106,7 +133,7 @@ Bet $100 on the stacked model's pick in every game.
 
 ```{r}
 model_bets <- bets
-profit(model_bets)
+knitr::kable(nice_table(profit(model_bets)), row.names = FALSE, align = "rrrrrr")
 ```
 
 For comparison, here's what happens if we ignore the model and always bet on
@@ -120,7 +147,7 @@ higher_seed$prediction <- ifelse(higher_seed$seed.1 < higher_seed$seed.2, 1,
                           ifelse(higher_seed$seed.1 > higher_seed$seed.2, 0,
                           ifelse(higher_seed$ml.1 < higher_seed$ml.2, 1, 0)))
 higher_seed$pick_ml <- ifelse(higher_seed$prediction == 1, higher_seed$ml.1, higher_seed$ml.2)
-profit(higher_seed)
+knitr::kable(nice_table(profit(higher_seed)), row.names = FALSE, align = "rrrrrr")
 ```
 
 # Comparison
@@ -128,7 +155,8 @@ profit(higher_seed)
 ```{r}
 comparison <- rbind(profit(model_bets), profit(higher_seed))
 rownames(comparison) <- c("Bet the stacked model's pick", "Always bet the higher seed")
-comparison
+comparison_table <- cbind(Strategy = rownames(comparison), nice_table(comparison))
+knitr::kable(comparison_table, row.names = FALSE, align = "lrrrrrr")
 ```
 
 ```{r}
@@ -151,9 +179,25 @@ Profit by year:
 by_year <- merge(aggregate(profit ~ year, data = model_bets, FUN = sum),
                  aggregate(profit ~ year, data = higher_seed, FUN = sum),
                  by = "year", suffixes = c("_model", "_higher_seed"))
-by_year$profit_model <- round(by_year$profit_model)
-by_year$profit_higher_seed <- round(by_year$profit_higher_seed)
-by_year
+games_per_year <- aggregate(profit ~ year, data = model_bets, FUN = length)
+
+year_table <- data.frame(
+  Year = by_year$year,
+  Games = games_per_year$profit,
+  `Stacked model` = dollars(round(by_year$profit_model)),
+  `Higher seed` = dollars(round(by_year$profit_higher_seed)),
+  check.names = FALSE
+)
+
+# add a total row at the bottom
+year_table <- rbind(year_table,
+                    data.frame(Year = "Total",
+                               Games = sum(games_per_year$profit),
+                               `Stacked model` = dollars(round(sum(model_bets$profit))),
+                               `Higher seed` = dollars(round(sum(higher_seed$profit))),
+                               check.names = FALSE))
+
+knitr::kable(year_table, align = "lrrr")
 ```
 
 # Conclusion
