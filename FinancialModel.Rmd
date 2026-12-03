@@ -1,0 +1,224 @@
+---
+title: "Financial Model"
+author: "Ellen Grehan, Sean Graham, Jason Jiang, Zaid Omari, Samantha Pelter"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Assumptions
+
+* We bet $100 on the team our stacked model predicts will win each game.
+* **Cost:** the amount we bet, $100 per game.
+* **Payout:** depends on the moneyline odds. If we lose, we lose the $100. If we
+  win, we get the $100 back plus a payout:
+  * Favorite (negative moneyline, e.g. −200): payout = 100 / 200 × $100 = $50
+  * Underdog (positive moneyline, e.g. +150): payout = $150
+
+# Loading the data
+
+The stacked model's predictions come from `stacked.Rmd`. The betting odds come
+from `tournament_odds.csv`: closing moneylines for every tournament game from
+2008 to 2021, from the
+[Sportsbook Review odds archive](https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm).
+We couldn't find free odds for 2001–2007 or 2022–2025, so we can only bet on
+games from 2008–2021.
+
+```{r}
+stacked_results <- readRDS("stacked_predictions.rds")
+odds <- read.csv("tournament_odds.csv")
+
+# match each game to its odds using row_id
+bets <- merge(stacked_results, odds[, c("row_id", "year", "round", "name.1", "name.2", "ml.1", "ml.2")], by = "row_id")
+
+# one line in the odds file is clearly a typo (Duke vs Iona 2018: -500000 / +499980), so we drop it
+bets <- bets[abs(bets$ml.1) < 100000 & abs(bets$ml.2) < 100000, ]
+
+# put the games in order by date
+bets <- bets[order(bets$year, bets$round), ]
+
+# the moneyline for the team we picked
+bets$pick_ml <- ifelse(bets$prediction == 1, bets$ml.1, bets$ml.2)
+
+nrow(stacked_results)  # games the stacked model predicted
+nrow(bets)             # of those, games with betting odds
+```
+
+# Profit function
+
+Follows our plan: a loop goes through every game and adds up what we get back
+from the games we predicted correctly. The if statement handles favorites and
+underdogs differently. Then we subtract the total cost ($100 × number of bets)
+to get the net profit or loss.
+
+```{r}
+profit <- function(games) {
+
+  total_returned <- 0
+  for (i in 1:nrow(games)) {
+    if (games$prediction[i] == games$winner[i]) {
+      ml <- games$pick_ml[i]
+      if (ml < 0) {
+        payout <- 100 / abs(ml) * 100   # we picked the favorite
+      } else {
+        payout <- ml                    # we picked the underdog
+      }
+      total_returned <- total_returned + 100 + payout   # our $100 back plus the payout
+    }
+  }
+
+  total_cost <- 100 * nrow(games)
+  net <- total_returned - total_cost
+
+  data.frame(bets = nrow(games),
+             correct = sum(games$prediction == games$winner),
+             total_cost = total_cost,
+             total_returned = round(total_returned),
+             net_profit = round(net),
+             return_pct = round(net / total_cost * 100, 1))
+}
+```
+
+We also want the profit from each single game, for the chart and the
+by-year table:
+
+```{r}
+game_profit <- function(games) {
+  result <- c()
+  for (i in 1:nrow(games)) {
+    ml <- games$pick_ml[i]
+    if (games$prediction[i] != games$winner[i]) {
+      result[i] <- -100
+    } else if (ml < 0) {
+      result[i] <- 100 / abs(ml) * 100
+    } else {
+      result[i] <- ml
+    }
+  }
+  result
+}
+```
+
+# Strategy 1: Bet every game
+
+Bet $100 on the stacked model's pick in every game.
+
+```{r}
+strategy1 <- bets
+profit(strategy1)
+```
+
+For comparison, here's what happens if we ignore the model and always bet on
+the favorite (the team with the lower moneyline):
+
+```{r}
+favorite <- bets
+favorite$prediction <- ifelse(favorite$ml.1 < favorite$ml.2, 1, 0)
+favorite$pick_ml <- ifelse(favorite$prediction == 1, favorite$ml.1, favorite$ml.2)
+profit(favorite)
+```
+
+# Strategy 2: Only bet when the odds are in our favor
+
+The moneyline also tells us how likely the sportsbook thinks a team is to win
+(its "implied probability"):
+
+* Favorite at −200: 200 / (200 + 100) = 66.7%
+* Underdog at +150: 100 / (150 + 100) = 40%
+
+The stacked model gives its own probability for each team. If our model thinks
+our pick is *more* likely to win than the sportsbook does, the bet is a good
+deal, so we take it. Otherwise we skip the game.
+
+```{r}
+implied_prob <- function(ml) {
+  ifelse(ml < 0, abs(ml) / (abs(ml) + 100), 100 / (ml + 100))
+}
+
+# the model's probability that the team we picked wins
+bets$model_prob <- ifelse(bets$prediction == 1, bets$prob_team1, 1 - bets$prob_team1)
+bets$book_prob <- implied_prob(bets$pick_ml)
+
+strategy2 <- bets[bets$model_prob > bets$book_prob, ]
+profit(strategy2)
+```
+
+The stacked model is a decision tree, so it only gives a few different
+probabilities:
+
+```{r}
+table(round(bets$model_prob, 3))
+```
+
+# Comparison
+
+```{r}
+comparison <- rbind(profit(strategy1), profit(strategy2), profit(favorite))
+rownames(comparison) <- c("1. Bet every game", "2. Only good-odds bets", "Always bet the favorite")
+comparison
+```
+
+```{r}
+strategy1$profit <- game_profit(strategy1)
+strategy2$profit <- game_profit(strategy2)
+favorite$profit <- game_profit(favorite)
+
+plot(cumsum(strategy1$profit), type = "s", col = "blue", lwd = 2,
+     ylim = range(c(0, cumsum(strategy1$profit), cumsum(strategy2$profit), cumsum(favorite$profit))),
+     xlab = "Number of bets", ylab = "Total profit ($)",
+     main = "Running profit from $100 bets")
+lines(cumsum(strategy2$profit), type = "s", col = "darkgreen", lwd = 2)
+lines(cumsum(favorite$profit), type = "s", col = "gray50", lwd = 2)
+abline(h = 0, lty = 2)
+legend("topleft", legend = c("1. Bet every game", "2. Only good-odds bets", "Always bet the favorite"),
+       col = c("blue", "darkgreen", "gray50"), lwd = 2, bty = "n")
+```
+
+Profit by year:
+
+```{r}
+by_year <- merge(aggregate(profit ~ year, data = strategy1, FUN = sum),
+                 aggregate(profit ~ year, data = strategy2, FUN = sum),
+                 by = "year", all = TRUE, suffixes = c("_strategy1", "_strategy2"))
+by_year[is.na(by_year)] <- 0
+by_year$profit_strategy1 <- round(by_year$profit_strategy1)
+by_year$profit_strategy2 <- round(by_year$profit_strategy2)
+by_year
+```
+
+# Conclusion
+
+```{r, include=FALSE}
+s1 <- profit(strategy1)
+s2 <- profit(strategy2)
+better <- ifelse(s1$net_profit > s2$net_profit, "Strategy 1 (bet every game)", "Strategy 2 (only good-odds bets)")
+better_return <- ifelse(s1$return_pct > s2$return_pct, "Strategy 1", "Strategy 2")
+```
+
+Betting $100 on every game the stacked model picked made **$`r s1$net_profit`**
+on `r s1$bets` bets (`r s1$return_pct`% return). Only taking bets where the
+model liked our pick more than the sportsbook did made **$`r s2$net_profit`**
+on `r s2$bets` bets (`r s2$return_pct`% return). **`r better`** made more money in total, but **`r better_return`** made more
+for every dollar we bet. Both strategies did much better than always betting on
+the favorite, which lost $`r abs(profit(favorite)$net_profit)`.
+
+# Caveats
+
+* **Our team stats include the tournament games.** Each team's stats (win %,
+  SRS, etc.) are its final numbers for the whole season, tournament included.
+  For example, Memphis 2008 has a win % of 0.950 (38-2, its final record) instead
+  of 0.971 (33-1, going into the tournament). Teams that go far in the
+  tournament look better in the data, so the models partly "see" the results.
+  That makes these profits higher than they would be in real life, where the
+  sportsbook and the bettor only know the stats from before the tournament.
+* **Small sample.** Only the stacked model's 30% holdout games from 2008–2021
+  have odds, so a few big underdog wins can swing the total a lot.
+* **Closing lines.** These are the final odds before tip-off, which are the
+  hardest to beat.

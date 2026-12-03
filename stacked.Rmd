@@ -108,6 +108,16 @@ The stacked model predicts that Colorado State will lose against Michigan. This 
 # Saving Files
 ```{r}
 saveRDS(stacked_confusion, "stacked_confusion.rds")
+
+# predictions for the financial model
+# row_id is the game's row number in the original csv, used to look up its betting odds
+stacked_results <- data.frame(
+  row_id = as.numeric(rownames(madness_test)[-train_rows]),
+  winner = test_predictions$winner,
+  prediction = as.numeric(as.character(stacked_pred)),
+  prob_team1 = predict(stacked_model, test_predictions, type = "prob")[, 2]
+)
+saveRDS(stacked_results, "stacked_predictions.rds")
 ```
 
 
