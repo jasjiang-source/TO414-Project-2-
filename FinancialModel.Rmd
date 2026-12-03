@@ -36,7 +36,7 @@ stacked_results <- readRDS("stacked_predictions.rds")
 odds <- read.csv("tournament_odds.csv")
 
 # match each game to its odds using row_id
-bets <- merge(stacked_results, odds[, c("row_id", "year", "round", "name.1", "name.2", "ml.1", "ml.2")], by = "row_id")
+bets <- merge(stacked_results, odds[, c("row_id", "year", "round", "name.1", "seed.1", "name.2", "seed.2", "ml.1", "ml.2")], by = "row_id")
 
 # one line in the odds file is clearly a typo (Duke vs Iona 2018: -500000 / +499980), so we drop it
 bets <- bets[abs(bets$ml.1) < 100000 & abs(bets$ml.2) < 100000, ]
@@ -116,13 +116,17 @@ profit(strategy1)
 ```
 
 For comparison, here's what happens if we ignore the model and always bet on
-the favorite (the team with the lower moneyline):
+the higher seed (the team with the lower seed number). When both teams have the
+same seed, which can happen in the Final Four and championship, we bet on the
+team with the lower moneyline.
 
 ```{r}
-favorite <- bets
-favorite$prediction <- ifelse(favorite$ml.1 < favorite$ml.2, 1, 0)
-favorite$pick_ml <- ifelse(favorite$prediction == 1, favorite$ml.1, favorite$ml.2)
-profit(favorite)
+higher_seed <- bets
+higher_seed$prediction <- ifelse(higher_seed$seed.1 < higher_seed$seed.2, 1,
+                          ifelse(higher_seed$seed.1 > higher_seed$seed.2, 0,
+                          ifelse(higher_seed$ml.1 < higher_seed$ml.2, 1, 0)))
+higher_seed$pick_ml <- ifelse(higher_seed$prediction == 1, higher_seed$ml.1, higher_seed$ml.2)
+profit(higher_seed)
 ```
 
 # Strategy 2: Only bet when the odds are in our favor
@@ -160,24 +164,24 @@ table(round(bets$model_prob, 3))
 # Comparison
 
 ```{r}
-comparison <- rbind(profit(strategy1), profit(strategy2), profit(favorite))
-rownames(comparison) <- c("1. Bet every game", "2. Only good-odds bets", "Always bet the favorite")
+comparison <- rbind(profit(strategy1), profit(strategy2), profit(higher_seed))
+rownames(comparison) <- c("1. Bet every game", "2. Only good-odds bets", "Always bet the higher seed")
 comparison
 ```
 
 ```{r}
 strategy1$profit <- game_profit(strategy1)
 strategy2$profit <- game_profit(strategy2)
-favorite$profit <- game_profit(favorite)
+higher_seed$profit <- game_profit(higher_seed)
 
 plot(cumsum(strategy1$profit), type = "s", col = "blue", lwd = 2,
-     ylim = range(c(0, cumsum(strategy1$profit), cumsum(strategy2$profit), cumsum(favorite$profit))),
+     ylim = range(c(0, cumsum(strategy1$profit), cumsum(strategy2$profit), cumsum(higher_seed$profit))),
      xlab = "Number of bets", ylab = "Total profit ($)",
      main = "Running profit from $100 bets")
 lines(cumsum(strategy2$profit), type = "s", col = "darkgreen", lwd = 2)
-lines(cumsum(favorite$profit), type = "s", col = "gray50", lwd = 2)
+lines(cumsum(higher_seed$profit), type = "s", col = "gray50", lwd = 2)
 abline(h = 0, lty = 2)
-legend("topleft", legend = c("1. Bet every game", "2. Only good-odds bets", "Always bet the favorite"),
+legend("topleft", legend = c("1. Bet every game", "2. Only good-odds bets", "Always bet the higher seed"),
        col = c("blue", "darkgreen", "gray50"), lwd = 2, bty = "n")
 ```
 
@@ -199,6 +203,7 @@ by_year
 s1 <- profit(strategy1)
 s2 <- profit(strategy2)
 better <- ifelse(s1$net_profit > s2$net_profit, "Strategy 1 (bet every game)", "Strategy 2 (only good-odds bets)")
+hs <- profit(higher_seed)
 better_return <- ifelse(s1$return_pct > s2$return_pct, "Strategy 1", "Strategy 2")
 ```
 
@@ -206,8 +211,9 @@ Betting $100 on every game the stacked model picked made **$`r s1$net_profit`**
 on `r s1$bets` bets (`r s1$return_pct`% return). Only taking bets where the
 model liked our pick more than the sportsbook did made **$`r s2$net_profit`**
 on `r s2$bets` bets (`r s2$return_pct`% return). **`r better`** made more money in total, but **`r better_return`** made more
-for every dollar we bet. Both strategies did much better than always betting on
-the favorite, which lost $`r abs(profit(favorite)$net_profit)`.
+for every dollar we bet. For comparison, always betting on the higher seed
+`r ifelse(hs$net_profit >= 0, "made", "lost")` $`r abs(hs$net_profit)` on
+the same games.
 
 # Caveats
 
