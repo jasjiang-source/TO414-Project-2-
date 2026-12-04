@@ -16,17 +16,38 @@ madness_train <- readRDS("training_data.rds")
 madness_test <- readRDS("testing_data.rds")
 ```
 
-# Create Random Forest Model and Display Variable Importance Plot
+# Optimize number of trees for Random Forest model
 ```{r}
 library(randomForest)
 
 set.seed(12345)
-rf_model <- randomForest(as.factor(winner) ~ ., data = madness_train, ntree = 500)
+
+rf_model <- randomForest(
+  as.factor(winner) ~ .,
+  data = madness_train,
+  ntree = 2000
+)
+
+# Plot OOB error as the number of trees increases
+plot(rf_model, main = "Random Forest OOB Error")
+```
+The overall error, pictured by the black line levels off around 400, implying that adding more trees does not help it much, and levels off around 0.3. The green line is the error for class 0, which is the error for class "0" which levels off around 0.15, and the red line is the error for class 1, which levels off around 0.5 This implies that the random forest model is better at predicting losses than wins. Overall 400 trees will be used for the random forest model for speed, since more trees does not improve predictive power. 
+
+#Create Random Forest Model and Display Variable Importance Plot
+```{r}
+set.seed(12345)
+
+rf_model <- randomForest(
+  as.factor(winner) ~ .,
+  data = madness_train,
+  ntree = 400
+)
 
 importance(rf_model)
-
 varImpPlot(rf_model)
 ```
+
+
 
 # Test Random Forest Model
 ```{r}
@@ -60,7 +81,7 @@ michigan_prediction <- predict(rf_model, michigan_win,type = "prob")[, "1"]
 michigan_prediction
 
 ```
-The model predicts Colorado State winning against Michigan, which is wrong. Michigan beat them as the underdog. 
+The model predicts a 52% chance of Colorado State winning against Michigan, which would round to a value of 1, that Colorado State wins. This is wrong. Michigan beat them as the underdog. 
 
 # Saving relevant data files
 ```{r}

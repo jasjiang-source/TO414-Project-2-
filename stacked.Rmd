@@ -118,6 +118,8 @@ stacked_results <- data.frame(
   prob_team1 = predict(stacked_model, test_predictions, type = "prob")[, 2]
 )
 saveRDS(stacked_results, "stacked_predictions.rds")
+
+saveRDS(michigan_prediction, "stacked_michigan_pred.rds")
 ```
 
 

@@ -409,10 +409,56 @@ stacked_confusion
 ```
 The stacked model correctly predicted 116 winners, and 41 losers. It mistakenly predict 36 winners, false positives, and 12 losers, false negatives. The model had a decently strong accuracy, 76.59% and a high luck-adjusted score of 0.4678. 
 
+
 ## Model Conclusion
 
 Overall, the strongest predictive model was our stacked model with an accuracy of 76.59% and a luck-adjusted score of 0.4678. The model was created with a smaller testing and training set, so it is key to keep in mind that it may be more/less accurate because it worked with less data. 
 
 According to the official NCAA, higher-seeded (better-ranked) teams win roughly 65% to 70% of all March Madness games overall. However, the exact win rate varies significantly depending on the specific round and seed matchup.Therefore, our model beats the seed-based odds by ~6-11%, and can be considered successful. 
+
+
+# Michigan example
+One line was removed from the data set before the train/test split occured in the data cleaning file. This line contained a game played by Colorado State against Michigan (Colorado State denoted as "Team 1" in the dataset). In this game, during the first round of March Madness 2022, Colorado State was favored to win as the 6th seed, with Michigan the underdog as the 11th seed. During the game, Colorado State was ahead by 15 at poitns in the first half, and entered the second half leading 36-29. Michigan countered, scoring 46 points in the second half to win the game 63-75. Knowing this, we used the model to predict the game to better understand upset performance, as seen below. 
+```{r}
+# Load the predictions
+ann_mich <- readRDS("ann_michigan_pred.rds")
+knn_mich <- readRDS("knn_michigan_pred.rds")
+decision_tree_mich <- readRDS("tree_michigan_prediction.rds")
+svm_mich <- readRDS("svm_michigan_pred.rds")
+rf_mich <- readRDS("rf_michigan_pred.rds")
+logistic_mich <- readRDS("logistic_michigan_pred.rds")
+stacked_mich <- readRDS("stacked_michigan_pred.rds")
+
+probabilities <- c(
+  ANN = as.numeric(ann_mich),
+  KNN = as.numeric(knn_mich),
+  DecisionTree = as.numeric(decision_tree_mich),
+  SVM = as.numeric(svm_mich),
+  RandomForest = as.numeric(rf_mich),
+  Logistic = as.numeric(logistic_mich)
+)
+
+# If 0, then Michigan is predicted to win so "yes"
+predicted_yes_no <- ifelse(probabilities < 0.5, "Yes", "No")
+
+stacked_class <- as.integer(as.character(stacked_mich))
+stacked_yes_no <- ifelse(stacked_class == 0, "Yes", "No")
+
+all_predictions <- c(predicted_yes_no, Stacked = stacked_yes_no)
+
+data.frame(
+  Model = names(all_predictions),
+  `Michigan win?` = unname(all_predictions),
+  check.names = FALSE
+)
+```
+3 of the 6 input models said that Michigan would lose, and 3 said that Michigan would win. However, when combined into the Stacked model the Stacked model reveals the truth, that Michigan did in fact win! Overall this model reveals that our model can predict upset sometimes. However, injuries and crowd energy are not taken into account at all for this model, and therefore there may be some hidden variables that the model misses sometimes. 
+
+# Financial Analysis
+
+
+# Conclusion and Recommendation
+
+
 
 
