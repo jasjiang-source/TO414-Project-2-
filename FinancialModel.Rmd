@@ -16,10 +16,13 @@ knitr::opts_chunk$set(echo = TRUE)
 # Assumptions
 
 * We bet $100 on the team our stacked model predicts will win each game.
+  We also try a version where the amount we bet depends on how confident the
+  model is (see "Betting more on confident picks").
 * **Cost:** the amount we bet, $100 per game.
 * **Payout:** depends on the moneyline odds. If we lose, we lose the $100. If we win, we get the $100 back plus a payout:
   * Favorite (negative moneyline, e.g. −200): payout = 100 / |moneyline| × $100 (the moneyline without its minus sign), e.g. 100 / 200 × $100 = $50
-  * Underdog (positive moneyline, e.g. +150): payout = moneyline  
+  * Underdog (positive moneyline, e.g. +150): payout = moneyline
+  * For a bet other than $100, the payout scales the same way: a $50 bet pays half as much.
 
 # Loading the data
 
@@ -41,6 +44,9 @@ bets <- bets[order(bets$year, bets$round), ]
 # the moneyline for the team we picked
 bets$pick_ml <- ifelse(bets$prediction == 1, bets$ml.1, bets$ml.2)
 
+# how much we bet on each game ($100 unless a strategy changes it)
+bets$bet <- 100
+
 # how many games we can bet on
 game_counts <- data.frame(
   Games = c("Games the stacked model predicted", "Games with betting odds (2008-2021)"),
@@ -53,8 +59,9 @@ knitr::kable(game_counts)
 
 Follows our plan: a loop goes through every game and adds up what we get back
 from the games we predicted correctly. The if statement handles favorites and
-underdogs differently. Then we subtract the total cost ($100 × number of bets)
-to get the net profit or loss.
+underdogs differently. Then we subtract the total cost (the total of all our
+bets, which is $100 × number of bets when we always bet $100) to get the net
+profit or loss.
 
 ```{r}
 profit <- function(games) {
@@ -63,21 +70,22 @@ profit <- function(games) {
   for (i in 1:nrow(games)) {
     if (games$prediction[i] == games$winner[i]) {
       ml <- games$pick_ml[i]
+      bet <- games$bet[i]
       if (ml < 0) {
-        payout <- 100 / abs(ml) * 100   # we picked the favorite
+        payout <- 100 / abs(ml) * bet   # we picked the favorite
       } else {
-        payout <- ml                    # we picked the underdog
+        payout <- ml / 100 * bet        # we picked the underdog
       }
-      total_returned <- total_returned + 100 + payout   # our $100 back plus the payout
+      total_returned <- total_returned + bet + payout   # our bet back plus the payout
     }
   }
 
-  total_cost <- 100 * nrow(games)
+  total_cost <- sum(games$bet)
   net <- total_returned - total_cost
 
   data.frame(bets = nrow(games),
              correct = sum(games$prediction == games$winner),
-             total_cost = total_cost,
+             total_cost = round(total_cost),
              total_returned = round(total_returned),
              net_profit = round(net),
              return_pct = round(net / total_cost * 100, 1))
@@ -115,12 +123,13 @@ game_profit <- function(games) {
   result <- c()
   for (i in 1:nrow(games)) {
     ml <- games$pick_ml[i]
+    bet <- games$bet[i]
     if (games$prediction[i] != games$winner[i]) {
-      result[i] <- -100
+      result[i] <- -bet
     } else if (ml < 0) {
-      result[i] <- 100 / abs(ml) * 100
+      result[i] <- 100 / abs(ml) * bet
     } else {
-      result[i] <- ml
+      result[i] <- ml / 100 * bet
     }
   }
   result
@@ -150,27 +159,65 @@ higher_seed$pick_ml <- ifelse(higher_seed$prediction == 1, higher_seed$ml.1, hig
 knitr::kable(nice_table(profit(higher_seed)), row.names = FALSE, align = "rrrrrr")
 ```
 
+# Betting more on confident picks
+
+Instead of always betting $100, we bet more when the stacked model is more
+confident in its pick. To keep the comparison fair, we bet the **same total
+amount** as the $100 strategy ($100 × number of games), just spread differently:
+
+1. Give each game a weight: how far the model's probability for our pick is
+   above a coin flip (probability − 50%). A 50% pick gets no weight, since the
+   model has no opinion.
+2. Split the total money between the games in proportion to their weights:
+   bet = weight / (total of all weights) × total money.
+
+```{r}
+# the model's probability that the team we picked wins
+bets$model_prob <- ifelse(bets$prediction == 1, bets$prob_team1, 1 - bets$prob_team1)
+
+sized_bets <- bets
+total_money <- 100 * nrow(sized_bets)   # same total as betting $100 on every game
+weight <- sized_bets$model_prob - 0.5
+sized_bets$bet <- weight / sum(weight) * total_money
+knitr::kable(nice_table(profit(sized_bets)), row.names = FALSE, align = "rrrrrr")
+```
+
+The stacked model is a decision tree, so it only gives two different
+probabilities. That means there are only two bet sizes:
+
+```{r}
+bet_sizes <- aggregate(bet ~ round(model_prob, 3), data = sized_bets, FUN = length)
+names(bet_sizes) <- c("Model's probability", "Games")
+bet_sizes$`Bet amount` <- dollars(round(aggregate(bet ~ round(model_prob, 3), data = sized_bets, FUN = mean)$bet))
+bet_sizes$`Model's probability` <- paste0(bet_sizes$`Model's probability` * 100, "%")
+knitr::kable(bet_sizes, align = "rrr")
+```
+
 # Comparison
 
 ```{r}
-comparison <- rbind(profit(model_bets), profit(higher_seed))
-rownames(comparison) <- c("Bet the stacked model's pick", "Always bet the higher seed")
+comparison <- rbind(profit(model_bets), profit(sized_bets), profit(higher_seed))
+rownames(comparison) <- c("Bet the stacked model's pick ($100 each)",
+                          "Bet the stacked model's pick (sized by confidence)",
+                          "Always bet the higher seed ($100 each)")
 comparison_table <- cbind(Strategy = rownames(comparison), nice_table(comparison))
 knitr::kable(comparison_table, row.names = FALSE, align = "lrrrrrr")
 ```
 
 ```{r}
 model_bets$profit <- game_profit(model_bets)
+sized_bets$profit <- game_profit(sized_bets)
 higher_seed$profit <- game_profit(higher_seed)
 
 plot(cumsum(model_bets$profit), type = "s", col = "blue", lwd = 2,
-     ylim = range(c(0, cumsum(model_bets$profit), cumsum(higher_seed$profit))),
+     ylim = range(c(0, cumsum(model_bets$profit), cumsum(sized_bets$profit), cumsum(higher_seed$profit))),
      xlab = "Number of bets", ylab = "Total profit ($)",
-     main = "Running profit from $100 bets")
+     main = "Running profit")
+lines(cumsum(sized_bets$profit), type = "s", col = "darkorange", lwd = 2)
 lines(cumsum(higher_seed$profit), type = "s", col = "gray50", lwd = 2)
 abline(h = 0, lty = 2)
-legend("topleft", legend = c("Bet the stacked model's pick", "Always bet the higher seed"),
-       col = c("blue", "gray50"), lwd = 2, bty = "n")
+legend("topleft", legend = c("Stacked model ($100 each)", "Stacked model (sized by confidence)", "Always bet the higher seed"),
+       col = c("blue", "darkorange", "gray50"), lwd = 2, bty = "n")
 ```
 
 Profit by year:
@@ -179,12 +226,14 @@ Profit by year:
 by_year <- merge(aggregate(profit ~ year, data = model_bets, FUN = sum),
                  aggregate(profit ~ year, data = higher_seed, FUN = sum),
                  by = "year", suffixes = c("_model", "_higher_seed"))
+sized_by_year <- aggregate(profit ~ year, data = sized_bets, FUN = sum)
 games_per_year <- aggregate(profit ~ year, data = model_bets, FUN = length)
 
 year_table <- data.frame(
   Year = by_year$year,
   Games = games_per_year$profit,
-  `Stacked model` = dollars(round(by_year$profit_model)),
+  `Stacked model ($100)` = dollars(round(by_year$profit_model)),
+  `Stacked model (sized)` = dollars(round(sized_by_year$profit)),
   `Higher seed` = dollars(round(by_year$profit_higher_seed)),
   check.names = FALSE
 )
@@ -193,17 +242,19 @@ year_table <- data.frame(
 year_table <- rbind(year_table,
                     data.frame(Year = "Total",
                                Games = sum(games_per_year$profit),
-                               `Stacked model` = dollars(round(sum(model_bets$profit))),
+                               `Stacked model ($100)` = dollars(round(sum(model_bets$profit))),
+                               `Stacked model (sized)` = dollars(round(sum(sized_bets$profit))),
                                `Higher seed` = dollars(round(sum(higher_seed$profit))),
                                check.names = FALSE))
 
-knitr::kable(year_table, align = "lrrr")
+knitr::kable(year_table, align = "lrrrr")
 ```
 
 # Conclusion
 
 ```{r, include=FALSE}
 mb <- profit(model_bets)
+sb <- profit(sized_bets)
 hs <- profit(higher_seed)
 ```
 
@@ -212,6 +263,15 @@ on `r mb$bets` bets (`r mb$return_pct`% return), picking `r mb$correct` of
 `r mb$bets` games correctly. For comparison, always betting on the higher seed
 `r ifelse(hs$net_profit >= 0, "made", "lost")` $`r abs(hs$net_profit)` on the
 same games (`r hs$correct` correct).
+
+Betting the same total amount but putting more on the model's confident picks
+made $`r sb$net_profit` (`r sb$return_pct`% return), compared with
+$`r mb$net_profit` when betting $100 on every game.
+`r ifelse(sb$net_profit > mb$net_profit, "Sizing bets by confidence made more money", "Sizing bets by confidence made less money")`,
+but since the stacked model only gives two probabilities, the two strategies
+are very similar. In our games, the model's less confident picks included more
+underdogs, which pay more when they win, so betting less on those picks gave up
+some of the biggest payouts.
 
 # Caveats
 
