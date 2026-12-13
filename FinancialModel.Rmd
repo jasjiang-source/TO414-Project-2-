@@ -345,3 +345,21 @@ would retrain the models on pre-tournament stats.
   the totals a lot.
 * **Closing lines.** These are the final odds before tip-off, which are the
   hardest to beat.
+
+# Saving files
+
+```{r}
+# results used in Data_Overview_And_Visualization.Rmd
+financial_results <- list(
+  comparison = comparison,                 # profit() numbers for each strategy
+  comparison_table = comparison_table,     # the formatted comparison table
+  year_table = year_table,                 # the formatted profit-by-year table
+  running_profit = data.frame(bet_number = 1:nrow(model_bets),
+                              strategy1 = cumsum(model_bets$profit),
+                              strategy2 = cumsum(sized_bets$profit),
+                              higher_seed = cumsum(higher_seed$profit)),
+  underdog = data.frame(bets = underdog_bets, wins = underdog_wins,
+                        profit = underdog_profit, share = underdog_share)
+)
+saveRDS(financial_results, "financial_results.rds")
+```

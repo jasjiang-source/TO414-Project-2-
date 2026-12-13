@@ -458,11 +458,68 @@ data.frame(
 
 # Financial Analysis
 
-[SEAN INSERT FINANCIAL STUFF HERE]
+To test whether our predictions could make money, we bet on the stacked model's picks using real sportsbook odds. We used the closing moneylines (the final odds before each game started) from the [Sportsbook Review odds archive](https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm), which covers the 2008 to 2021 tournaments. We only bet on games the stacked model was tested on, since it never saw those games during training. The full analysis is in `FinancialModel.Rmd`.
+
+**How a bet works:** if our team loses, we lose our bet. If it wins, we get our bet back plus a payout based on the moneyline. A $100 bet on a favorite at −200 pays $50, and a $100 bet on an underdog at +150 pays $150.
+
+We compared three ways of betting the same total amount on the same games:
+
+1. **Strategy 1:** bet $100 on the stacked model's pick in every game.
+2. **Strategy 2:** bet more on the picks the model is more confident about, and less on the others.
+3. **Benchmark:** bet $100 on the higher seed in every game, which shows what happens without a model.
+
+```{r}
+financial_results <- readRDS("financial_results.rds")
+
+knitr::kable(financial_results$comparison_table, row.names = FALSE, align = "lrrrrrr")
+```
+
+```{r}
+running <- financial_results$running_profit
+
+ggplot(running, aes(x = bet_number)) +
+  geom_step(aes(y = strategy1, color = "Strategy 1: $100 on every pick"), linewidth = 0.8) +
+  geom_step(aes(y = strategy2, color = "Strategy 2: more on confident picks"), linewidth = 0.8) +
+  geom_step(aes(y = higher_seed, color = "Benchmark: always bet the higher seed"), linewidth = 0.8) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_color_manual(values = c("Strategy 1: $100 on every pick" = "steelblue",
+                                "Strategy 2: more on confident picks" = "darkorange",
+                                "Benchmark: always bet the higher seed" = "grey50"),
+                     breaks = c("Strategy 1: $100 on every pick",
+                                "Strategy 2: more on confident picks",
+                                "Benchmark: always bet the higher seed")) +
+  scale_y_continuous(labels = scales::dollar) +
+  labs(title = "Running Profit from Betting on Tournament Games",
+       x = "Number of bets (in the order the games were played)", y = "Total profit", color = NULL) +
+  theme_minimal() +
+  theme(legend.position = "bottom", legend.direction = "vertical")
+```
+
+Profit by tournament year:
+
+```{r}
+knitr::kable(financial_results$year_table, align = "lrrrr")
+```
+
+```{r, include=FALSE}
+s1 <- financial_results$comparison[1, ]
+s2 <- financial_results$comparison[2, ]
+hs <- financial_results$comparison[3, ]
+dogs <- financial_results$underdog
+dollar_text <- function(x) paste0(ifelse(x < 0, "-$", "$"), format(abs(x), big.mark = ","))
+```
+
+**The model made money where the seeds did not.** Betting $100 on every stacked model pick made `r dollar_text(s1$net_profit)` on `r s1$bets` games, a `r s1$return_pct`% return on the money bet, picking `r s1$correct` of `r s1$bets` games correctly. Always betting the higher seed on the same games `r ifelse(hs$net_profit >= 0, "made", "lost")` `r dollar_text(abs(hs$net_profit))` with `r hs$correct` correct picks. Picking winners more often than the seeds is what turned into profit.
+
+**Betting more on confident picks did not help.** Strategy 2 made `r dollar_text(s2$net_profit)`, `r ifelse(s2$net_profit < s1$net_profit, "less", "more")` than Strategy 1. The stacked model only gives two different probabilities, so the two strategies are very similar, and the model's less confident picks included more underdogs, which pay the most when they win.
+
+**Most of the profit came from underdogs.** The model picked the underdog in `r dogs$bets` games and won `r dogs$wins` of them, which made `r dollar_text(dogs$profit)`, about `r dogs$share`% of Strategy 1's profit. Many of these were teams that went on surprise tournament runs, such as UConn in 2014 and Syracuse in 2016.
+
+**These profits are likely higher than they would be in real life.** As discussed in the limitations, our team statistics include the tournament games themselves, so a team that goes on a deep run looks stronger in our data than it did before the tournament. This makes those underdog runs easier for the model to spot than it would be for a real bettor, who only has pre-tournament statistics. We also only had odds for `r s1$bets` of our test games, so a few big underdog wins swing the totals a lot. We therefore treat these results as an upper bound: the model would have been profitable in this backtest, but we would need to retrain it on pre-tournament statistics before expecting similar profits in practice.
 
 # Conclusion and Recommendation
 
-Overall, our model performed significantly better than guessing based on the higher seed, and would result in [INSERT FINAL FINANCIAL DETAILS]. We see three main audience for this model that would benefit. 
+Overall, our model performed significantly better than guessing based on the higher seed, and betting $100 on each of its picks would have made `r dollar_text(s1$net_profit)` on `r s1$bets` games (a `r s1$return_pct`% return), while always betting the higher seed `r ifelse(hs$net_profit >= 0, "made", "lost")` `r dollar_text(abs(hs$net_profit))`. These profits are likely overstated because of the data leakage described in the limitations, so they are an upper bound rather than what we would expect in practice. We see three main audience for this model that would benefit. 
 
 ## Implementation
 
@@ -502,7 +559,7 @@ Implementation approach:
 
 ## Limitations 
 
-**Data Leakage**: As discussed in the introduction, our data includes information from regular season games included in the overall reported statistics. For a prediction to reflect what would have been known before tipoff, every statistic must be calculated using only information available before the specific game. Otherwise, the model may indirectly use knowledge of later tournament performance, making its test accuracy look stronger than its true pregame performance. Therefore before implementing the model into any of the described settings we would need to clean each column of the data and remove the information from games that occur further into the tournament. 
+**Data Leakage**: As discussed in the introduction, our data includes information from the tournament games themselves in the overall reported statistics. For a prediction to reflect what would have been known before tipoff, every statistic must be calculated using only information available before the specific game. Otherwise, the model may indirectly use knowledge of later tournament performance, making its test accuracy look stronger than its true pregame performance. Therefore before implementing the model into any of the described settings we would need to clean each column of the data and remove the information from games that occur further into the tournament. 
 
 **Incomplete Data**: The cleaning process removes columns with substantial missing data and excludes games that still have missing values. This leaves fewer games for training and evaluation and may affect how representative the remaining sample is.
 
