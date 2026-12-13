@@ -1,0 +1,459 @@
+/* ------------------------------------------------------------------
+   Clean, modern styling for Data_Overview_And_Visualization_Styled.Rmd
+   ------------------------------------------------------------------ */
+
+:root {
+  --text: #191919;
+  --text-body: #2b2b2b;
+  --text-muted: #666666;
+  --text-faint: #8c8c8c;
+  --border: #ececec;
+  --surface: #ffffff;
+  --surface-soft: #f7f8fa;
+  --surface-hover: #eef0f3;
+  --accent: #257de0;
+  --accent-soft: #eef5fd;
+  --radius: 12px;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  color: var(--text);
+  background: var(--surface);
+  font-size: 16px;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+
+
+p, li { color: var(--text-body); }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+strong { font-weight: 600; color: var(--text); }
+
+/* ---------- title block ---------- */
+
+#header { margin-bottom: 8px; }
+
+#header::before {
+  content: "TO 414 · Project 2";
+  display: inline-block;
+  margin-bottom: 18px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+
+h1.title {
+  font-size: 46px;
+  font-weight: 750;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  margin: 0 0 18px;
+}
+
+#header .author,
+#header .date {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--text-muted);
+  margin: 2px 0;
+}
+
+/* ---------- numbered sections ---------- */
+
+body div.main-container { counter-reset: section; }
+
+.section.level1 {
+  counter-increment: section;
+  margin-top: 56px;
+  padding-top: 56px;
+  border-top: 1px solid var(--border);
+}
+
+.section.level1 > h1 {
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin: 0 0 24px;
+}
+
+.section.level1 > h1::before {
+  content: counter(section, decimal-leading-zero);
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+h2, h3, h4 {
+  color: var(--text);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.section.level2 > h2 {
+  font-size: 23px;
+  line-height: 1.3;
+  margin-top: 64px;
+  margin-bottom: 12px;
+}
+
+.section.level3 > h3 {
+  font-size: 18px;
+  margin-top: 44px;
+  margin-bottom: 10px;
+}
+
+/* ---------- "At a glance" stat cards ---------- */
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 8px 0 36px;
+}
+
+.stat {
+  padding: 22px 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.stat-value {
+  font-size: 36px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-label {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.footnote p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-faint);
+}
+
+/* ---------- takeaways and callouts ---------- */
+
+.takeaway {
+  margin: 4px 0 22px;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--accent);
+}
+
+.takeaway p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.55;
+  font-weight: 550;
+  color: var(--text);
+}
+
+.callout {
+  margin: 28px 0;
+  padding: 18px 22px;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+}
+
+.callout p:last-child { margin-bottom: 0; }
+
+.callout-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* ---------- tables ---------- */
+
+table.table {
+  width: auto;
+  min-width: 50%;
+  max-width: 100%;
+  margin: 20px 0 28px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+table.table > thead > tr > th {
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border) !important;
+  border-top: none !important;
+  padding: 10px 16px;
+  vertical-align: bottom;
+}
+
+table.table > tbody > tr > td {
+  border-top: 1px solid var(--border);
+  padding: 10px 16px;
+  color: var(--text);
+}
+
+table.table > tbody > tr:first-child > td { border-top: none; }
+table.table > tbody > tr > td:first-child { min-width: 140px; }
+table.table > tbody > tr > td:not(:first-child) { white-space: nowrap; }
+table.table > tbody > tr:hover > td { background: #fafbfc; }
+
+/* tables shown side by side (confusion matrix + metrics) */
+.kable_wrapper { border: none !important; margin: 8px 0 24px; }
+.kable_wrapper > tbody > tr > td { padding: 0 24px 0 0 !important; vertical-align: top; border: none !important; }
+.kable_wrapper table.table { margin: 12px 0; min-width: 0; }
+
+/* ---------- code and output ---------- */
+
+pre, pre.r {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+pre code { background: transparent; color: inherit; padding: 0; }
+
+pre:not(.r) {
+  background: var(--surface);
+  color: #3a3a3a;
+}
+
+code {
+  font-size: 0.88em;
+  color: #c7254e;
+  background: var(--surface-soft);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.code-folding-btn,
+.btn.btn-default.btn-xs {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-faint);
+  border-radius: 999px;
+  padding: 1px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.code-folding-btn:hover,
+.btn.btn-default.btn-xs:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+/* ---------- collapsible output ---------- */
+
+details {
+  margin: 20px 0 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0 18px;
+  background: var(--surface);
+}
+
+details > summary {
+  cursor: pointer;
+  padding: 14px 0;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
+  list-style: none;
+}
+
+details > summary::-webkit-details-marker { display: none; }
+
+details > summary::before {
+  content: "+";
+  display: inline-block;
+  width: 20px;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+details[open] > summary::before { content: "–"; }
+
+details pre:not(.r) { border: none; padding: 0 0 16px; max-height: 480px; overflow: auto; }
+
+/* ---------- figures ---------- */
+
+.main-container img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 24px auto 32px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+/* ---------- lists ---------- */
+
+ul, ol { padding-left: 22px; }
+li { margin-bottom: 8px; }
+li::marker { color: var(--text-faint); }
+
+/* ---------- refinements ---------- */
+
+/* three small numbers in a row */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 24px;
+}
+.stat-row .stat { padding: 16px 18px; border-radius: var(--radius); }
+.stat-row .stat-value { font-size: 28px; }
+.stat-row .stat-label { margin-top: 4px; font-size: 13px; }
+
+/* "View the data" toggles under charts: small and quiet */
+details.data-table {
+  display: inline-block;
+  min-width: 260px;
+  margin: -12px 0 24px;
+  padding: 0 14px;
+  border-radius: 10px;
+}
+details.data-table > summary {
+  padding: 8px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+details.data-table > summary:hover { color: var(--accent); }
+details.data-table[open] { display: block; padding-bottom: 4px; }
+details.data-table table.table { margin: 4px 0 12px; }
+
+/* keep the Show buttons close to the output they belong to */
+.row:has(> .col-md-12 > .code-folding-btn) { margin-top: 20px; margin-bottom: 0; }
+.row:has(> .col-md-12 > .code-folding-btn) ~ .r-code-collapse pre { margin-top: 8px; }
+.code-folding-btn { position: relative; z-index: 2; margin-bottom: -2px; }
+.r-code-collapse + pre, .r-code-collapse + p > img, .r-code-collapse + .kable_wrapper { margin-top: 8px; }
+
+/* chart cards sit a little tighter to the text */
+.main-container p > img { margin-top: 12px; }
+
+@media (max-width: 760px) {
+  .stat-row { grid-template-columns: 1fr; }
+  h1.title { font-size: 34px; }
+}
+
+
+/* ---------- page layout: gray page, centered white report panel ---------- */
+
+body { background: #f3f4f6; }
+
+body div.main-container {
+  max-width: 1180px;
+  margin: 28px auto 64px;
+  padding: 0 72px 88px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.04);
+}
+
+#header { padding-top: 56px; }
+
+/* ---------- top navigation bar (the table of contents) ---------- */
+
+#TOC {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  margin: 0 -72px;
+  padding: 12px 72px;
+  background: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: saturate(180%) blur(12px);
+  backdrop-filter: saturate(180%) blur(12px);
+  border-bottom: 1px solid #e5e7eb;
+  border-radius: 20px 20px 0 0;
+  transition: border-radius 0.2s ease, box-shadow 0.2s ease;
+}
+
+#TOC.is-stuck {
+  border-radius: 0;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.06);
+}
+
+#TOC > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#TOC li { margin: 0; }
+
+#TOC a {
+  display: block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+#TOC a:hover { color: var(--text); background: #f1f2f4; }
+
+#TOC a.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+/* the first section no longer needs a divider right under the title */
+#TOC + .section.level1 { margin-top: 40px; }
+
+@media (max-width: 760px) {
+  body div.main-container { margin: 0; border-radius: 0; padding: 0 20px 64px; }
+  #TOC { margin: 0 -20px; padding: 10px 20px; border-radius: 0; overflow-x: auto; }
+  #TOC > ul { flex-wrap: nowrap; }
+  .stat-row { grid-template-columns: 1fr; }
+  h1.title { font-size: 34px; }
+}
+
+/* leave room for the navigation bar when jumping to a section */
+.section.level1 { scroll-margin-top: 72px; }

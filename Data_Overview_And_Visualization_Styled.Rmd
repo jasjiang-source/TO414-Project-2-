@@ -1,0 +1,772 @@
+---
+title: "Data Set Overview, Visualization, and Model Analysis"
+author: "Ellen Grehan, Sean Graham, Jason Jiang, Zaid Omari, Samantha Pelter"
+date: "2026-11-19"
+output:
+  html_document:
+    theme:
+      version: 5
+      bg: "#ffffff"
+      fg: "#191919"
+      primary: "#257de0"
+      base_font: !expr bslib::font_collection("Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif")
+      heading_font: !expr bslib::font_collection("Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif")
+      code_font: !expr bslib::font_collection("SF Mono", "Menlo", "Consolas", "monospace")
+    css: styles.css
+    toc: true
+    toc_depth: 1
+    toc_float: false
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, comment = "", fig.align = "center",
+                      fig.width = 8, fig.height = 4.5, out.width = "100%",
+                      message = FALSE, warning = FALSE, results = "hold")
+```
+
+```{r, include=FALSE}
+library(ggplot2)
+
+# one clean chart style for every plot in this report
+theme_set(
+  theme_minimal(base_size = 12) +
+    theme(
+      plot.title = element_text(face = "bold", size = 14, color = "#191919", margin = margin(b = 4)),
+      plot.subtitle = element_text(color = "#666666", margin = margin(b = 12)),
+      plot.title.position = "plot",
+      axis.title = element_text(color = "#666666", size = 11),
+      axis.text = element_text(color = "#666666"),
+      panel.grid.major = element_line(color = "#ececec", linewidth = 0.4),
+      panel.grid.minor = element_blank(),
+      legend.position = "top",
+      legend.justification = "left",
+      legend.title = element_text(color = "#666666", size = 11),
+      plot.margin = margin(16, 16, 12, 16)
+    )
+)
+
+# colors used in every chart
+blue <- "#257de0"    # main series
+orange <- "#f47230"  # second series
+gray <- "#c9c9c9"    # "lost" or neutral
+```
+
+# Introduction and Problem Statement
+
+## The situation: what is March Madness?
+
+Every March, 68 Division I men's basketball teams are selected for the NCAA tournament. A 10-person selection committee ranks the teams, places them into four regions, and gives each team a seed from 1 (strongest) to 16 (weakest). After the opening games, 64 teams play six single-elimination rounds, from the Round of 64 to the national championship. A team's season ends with one bad game, which is why the tournament is so unpredictable and so popular.
+
+## Our data
+
+We are using the NCAA Men's March Madness dataset compiled by G. M. Tanner ([github.com/gmtanner-cord/March-Madness](https://github.com/gmtanner-cord/March-Madness)). The data was collected from [Sports-Reference](https://www.sports-reference.com/cbb/) and covers every NCAA men's tournament game from 2001 to 2025 (there was no tournament in 2020).
+
+Each row is one tournament game between "team 1" and "team 2" and has 134 columns: each team's seed, name, and conference, the round and year, the winner, and about 60 season statistics for each team (winning percentage, strength of schedule, shooting, rebounding, turnovers, and so on).
+
+:::: {.callout}
+<span class="callout-label">Key note</span>
+The data includes information from the tournament games themselves, which we discuss further in the limitations of our model. Therefore the model may be learning slightly from data that occurs after a game is completed, influencing its predictive power.
+::::
+
+## Why it is important
+
+March Madness is one of the biggest betting events in American sports, with billions of dollars wagered every year and tens of millions of bracket contest entries. The selection committee's seeds are the public's main guide to who should win. Most bracket players lean heavily on seeds, and the betting public tends to back the better-seeded team. Higher seeds win roughly 65% to 70% of tournament games, which means about 1 in 3 games goes against the seeds. Anyone who can tell **which** games those will be has an edge.
+
+## Who it impacts and who our audience is
+
+- **Sports bettors:** our main audience. A bettor who can spot the games where the seeds are wrong can win money, especially on underdogs, which pay more when they win.
+- **Sportsbooks (like DraftKings and FanDuel):** they set the odds, so they lose money when the public keeps backing favorites that then lose. A better model helps them price games more accurately.
+- **Bracket contest players and office pools:** picking the right underdog wins is usually what separates a winning bracket from the rest.
+- **Media and TV networks:** they use predictions to decide which games to promote and talk about.
+
+:::: {.callout}
+<span class="callout-label">Business question</span>
+Using a team's season statistics (information available before a tournament), can we predict whether that team will win a March Madness game more accurately than simply picking the higher seed?
+::::
+
+## What our model means for profits
+
+To make money, our model ultimately has to do better than the betting market's odds, not just the seeds. Beating the seed-based pick is the first step and shows whether team statistics carry information that seeds miss. In later stages we will improve the model and test how often it would have identified profitable picks.
+
+# Data Visualization
+
+## Loading the data
+
+```{r}
+mmadness <- read.csv("ncaa_mbb_2001-2025_full.csv")
+
+# The second half of the file repeats every game with team 1 and team 2 swapped, so we keep the first 1,511 rows (at Prof. Kumar's suggestion)
+mmadness <- mmadness[1:1511, ]
+
+# 1 if team 1 won, 0 if team 2 won
+mmadness$team1_win <- ifelse(mmadness$winner == "team1", 1, 0)
+
+# Underdog = the team with the worse (higher number) seed. Games between equal seeds have no underdog.
+mmadness$has_underdog <- mmadness$seed.1 != mmadness$seed.2
+mmadness$underdog_win <- ifelse((mmadness$seed.1 > mmadness$seed.2 & mmadness$team1_win == 1) |
+                                (mmadness$seed.2 > mmadness$seed.1 & mmadness$team1_win == 0), 1, 0)
+```
+
+<details>
+<summary>Descriptive statistics for every column</summary>
+
+```{r}
+# Looking at descriptive statistics
+summary(mmadness)
+```
+
+</details>
+
+<details>
+<summary>Structure of the data</summary>
+
+```{r}
+# Analyzing the structure of the data
+str(mmadness)
+```
+
+</details>
+
+## Why some games and columns were removed
+
+`Data_Cleaning.Rmd` dropped every column with more than 400 missing values, then removed every game that still had a missing value. This heatmap rebuilds those steps on the raw data, with games in chronological order (2001 at the top, 2025 at the bottom).
+
+```{r, fig.width=9, fig.height=5.5}
+# same steps as Data_Cleaning.Rmd
+raw <- read.csv("ncaa_mbb_2001-2025_full.csv")[1:1511, ]
+years <- raw$year
+raw <- raw[, !(names(raw) %in% c("name.1", "link.1", "name.2", "link.2",
+                                 "point_diff", "year", "conf.1", "conf.2"))]
+
+na_matrix <- is.na(raw)
+col_na <- colSums(na_matrix)
+dropped_cols <- names(col_na)[col_na > 400]
+kept_cols <- names(col_na)[col_na <= 400]
+rows_removed <- sum(rowSums(na_matrix[, kept_cols]) > 0)
+
+# columns: kept first, dropped last, each sorted by number of NAs
+col_order <- c(kept_cols[order(col_na[kept_cols])], dropped_cols[order(col_na[dropped_cols])])
+
+heat <- expand.grid(game = seq_len(nrow(raw)), variable = seq_along(col_order))
+heat$missing <- as.vector(na_matrix[, col_order])
+heat$status <- ifelse(!heat$missing, "Present",
+                      ifelse(col_order[heat$variable] %in% dropped_cols,
+                             "Missing in a dropped column",
+                             "Missing in a kept column (game removed)"))
+
+year_starts <- match(unique(years), years)
+
+ggplot(heat, aes(x = variable, y = game, fill = status)) +
+  geom_raster() +
+  scale_fill_manual(values = c("Present" = "#f2f2f2",
+                               "Missing in a dropped column" = orange,
+                               "Missing in a kept column (game removed)" = blue)) +
+  geom_vline(xintercept = length(kept_cols) + 0.5, linetype = "dashed") +
+  scale_y_reverse(breaks = year_starts, labels = unique(years)) +
+  labs(title = "Missing values in the March Madness data",
+       subtitle = "Columns right of the dashed line were dropped",
+       x = "Variables (sorted by number of missing values)", y = "Tournament year",
+       fill = NULL) +
+  theme(axis.text.x = element_blank(), panel.grid = element_blank(),
+        axis.text.y = element_text(size = 7), legend.position = "bottom")
+
+cat(length(dropped_cols), "of", ncol(raw), "columns dropped;",
+    rows_removed, "of", nrow(raw), "games removed;", nrow(raw) - rows_removed, "games with no missing values\n")
+```
+
+- **Dropped columns (orange):** advanced stats such as pace, offensive rating and the opponent shooting splits are missing for every game from 2002 to 2009, which is more than 500 games.
+- **Removed games (blue):** all of 2002 is missing fouls per game, and all of 2024 is missing the bench-minutes stats, so those two years go entirely. The remaining removed games are scattered single-game gaps.
+- **Held-out example:** one more game, Michigan vs. Colorado State in 2022, has no missing values but is set aside in `Data_Cleaning.Rmd` as a worked example, so the models train and test on 1,363 games.
+- **Why not impute:** whole seasons are missing at once, so filling in values would mean inventing them rather than estimating a few gaps.
+
+
+## How often does the better seed win?
+
+```{r}
+seed_games <- mmadness[mmadness$has_underdog, ]
+better_seed_rate <- 1 - mean(seed_games$underdog_win)
+```
+
+<div class="stat-row">
+<div class="stat"><div class="stat-value">`r format(nrow(seed_games), big.mark = ",")`</div><div class="stat-label">games between different seeds</div></div>
+<div class="stat"><div class="stat-value">`r round(100 * better_seed_rate)`%</div><div class="stat-label">won by the better seed</div></div>
+<div class="stat"><div class="stat-value">`r round(100 * (1 - better_seed_rate))`%</div><div class="stat-label">won by the underdog</div></div>
+</div>
+
+Out of the `r format(nrow(seed_games), big.mark = ",")` games between different seeds, the better seed won `r round(100 * better_seed_rate)`% of the time and the underdog won `r round(100 * (1 - better_seed_rate))`% of the time. This is right around the 65% to 70% figure above and is the seed-based pick our model is trying to beat. Seed is clearly a significant variable, but it is wrong in more than 1 of every 4 games.
+
+
+## Underdog wins by round
+
+```{r}
+round_rates <- aggregate(underdog_win ~ round, data = seed_games, FUN = mean)
+
+ggplot(round_rates, aes(x = factor(round), y = underdog_win)) +
+  geom_col(fill = blue, width = 0.65) +
+  scale_x_discrete(labels = c("Round of 64", "Round of 32", "Sweet 16", "Elite 8", "Final Four", "Final")) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Underdog Win Rate by Round", x = NULL, y = "Share of games won by the underdog")
+```
+
+<details class="data-table"><summary>View the data</summary>
+
+```{r, echo=FALSE}
+round_names <- c("Round of 64", "Round of 32", "Sweet 16", "Elite 8", "Final Four", "Final")
+knitr::kable(data.frame(Round = round_names[round_rates$round],
+                        `Underdog win rate` = paste0(round(100 * round_rates$underdog_win), "%"),
+                        check.names = FALSE),
+             align = "lr")
+```
+
+</details>
+
+Underdogs win between about 20% and 45% of games in every round, so underdog wins are not just a first-weekend thing. The Elite 8 has the highest rate (about 45%), because by then the remaining teams are all strong and the seed gap is small. This trend tells us the seed matters less as the tournament goes on, which is where team statistics could add the most value.
+
+
+## Underdog wins by seed matchup (Round of 64)
+
+```{r}
+r1 <- mmadness[mmadness$round == 1, ]
+r1$matchup <- paste(pmin(r1$seed.1, r1$seed.2), "vs", pmax(r1$seed.1, r1$seed.2))
+r1$matchup <- factor(r1$matchup, levels = paste(1:8, "vs", 16:9))
+
+matchup_rates <- aggregate(underdog_win ~ matchup, data = r1, FUN = mean)
+
+ggplot(matchup_rates, aes(x = matchup, y = underdog_win)) +
+  geom_col(fill = blue, width = 0.65) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Underdog Win Rate by First-Round Matchup", x = "Seed matchup", y = "Share of games won by the underdog")
+```
+
+<details class="data-table"><summary>View the data</summary>
+
+```{r, echo=FALSE}
+knitr::kable(data.frame(Matchup = matchup_rates$matchup,
+                        `Underdog win rate` = paste0(round(100 * matchup_rates$underdog_win), "%"),
+                        check.names = FALSE),
+             align = "lr")
+```
+
+</details>
+
+There is a clear trend where the bigger the seed gap, the less likely an underdog win. A 16 seed beat a 1 seed only about 2% of the time, while 8 vs 9 games are a coin flip (about 50%) and 12 seeds beat 5 seeds about 41% of the time. For bettors, the middle matchups (5 vs 12 through 8 vs 9) are where a better prediction is worth the most, because the outcome is uncertain and the underdog pays more.
+
+
+## Underdog wins by year
+
+```{r}
+year_counts <- aggregate(underdog_win ~ year, data = seed_games, FUN = sum)
+
+ggplot(year_counts, aes(x = year, y = underdog_win)) +
+  geom_line(color = blue, linewidth = 0.9) +
+  geom_point(shape = 21, fill = blue, color = "white", size = 3, stroke = 1) +
+  scale_y_continuous(breaks = seq(10, 24, by = 2), limits = c(10, 24)) +
+  labs(title = "Number of Underdog Wins per Tournament", x = "Year", y = "Underdog wins")
+```
+
+Each tournament has between `r min(year_counts$underdog_win)` and `r max(year_counts$underdog_win)` underdog wins, and the line jumps up and down with no clear upward or downward trend. This suggests year is not a significant variable, so we leave it out of our models.
+
+
+## Which statistics are most related to winning?
+
+```{r}
+# Difference between team 1 and team 2 for each numeric stat
+stats1 <- grep("\\.1$", names(mmadness), value = TRUE)
+stats1 <- setdiff(stats1, c("name.1", "link.1", "conf.1"))
+
+cors <- sapply(stats1, function(s) cor(mmadness[[s]] - mmadness[[sub("\\.1$", ".2", s)]],
+                                       mmadness$team1_win, use = "complete.obs"))
+cors <- data.frame(stat = sub("\\.1$", "", names(cors)), cor = cors)
+top <- head(cors[order(-abs(cors$cor)), ], 12)
+
+# readable names for the chart
+stat_names <- c(srs = "Team strength (SRS)", seed = "Seed", sos = "Strength of schedule",
+                win_pct = "Win %", rsci_pct = "Top recruits (RSCI %)", off_rtg = "Offensive rating",
+                fg_pg = "Field goals per game", win_pct_away = "Away win %",
+                tov_pct = "Turnover %", pts_pg = "Points per game",
+                win_pct_home = "Home win %", fg_pct_opp = "Opponent FG %")
+top$label <- ifelse(top$stat %in% names(stat_names), stat_names[top$stat], top$stat)
+top$direction <- ifelse(top$cor > 0, "Higher value, more likely to win", "Higher value, less likely to win")
+
+ggplot(top, aes(x = reorder(label, abs(cor)), y = cor, fill = direction)) +
+  geom_col(width = 0.65) +
+  geom_hline(yintercept = 0, color = "#8c8c8c") +
+  coord_flip() +
+  scale_fill_manual(values = c("Higher value, more likely to win" = blue,
+                               "Higher value, less likely to win" = orange),
+                    breaks = c("Higher value, more likely to win", "Higher value, less likely to win")) +
+  labs(title = "Top 12 Stats Most Correlated with Team 1 Winning",
+       x = NULL, y = "Correlation with team 1 winning (team 1 minus team 2)", fill = NULL)
+```
+
+<details class="data-table"><summary>View the data</summary>
+
+```{r, echo=FALSE}
+knitr::kable(data.frame(Stat = top$label, `Column name` = top$stat, Correlation = round(top$cor, 3),
+                        check.names = FALSE),
+             row.names = FALSE, align = "llr")
+```
+
+</details>
+
+The most significant variables are SRS, seed, strength of schedule (`sos`), and winning percentage. Seed shows a negative correlation because a lower seed number is better. RSCI (the share of top high school recruits on the roster) and offensive rating (`off_rtg`, points per 100 possessions) are next, and shooting, scoring, and turnover stats also matter. Since several of these are not the seed itself, a model using the full set of statistics may find information that the seed misses.
+
+
+## What leads to a higher win rate?
+
+Next we want to look at specific parts of the game (shooting, rebounding, turnovers, defense, size, and experience) to see which ones go along with winning more often.
+
+
+### Does a higher 3-point percentage lead to more wins?
+
+```{r}
+ggplot(mmadness, aes(x = fg3_pct.1, fill = factor(team1_win, labels = c("Lost", "Won")))) +
+  geom_histogram(binwidth = 0.01, position = "fill", color = "white", linewidth = 0.3) +
+  scale_fill_manual(values = c("Lost" = gray, "Won" = blue)) +
+  scale_y_continuous(labels = scales::percent) +
+  scale_x_continuous(labels = scales::percent) +
+  labs(title = "Team 1 Win Rate by 3-Point Percentage", x = "Team 1 season 3-point %", y = "Share of games", fill = "Team 1")
+```
+
+A higher 3-point percentage goes with more wins. Team 1s that shot under 33% from three during the season won only about 50% to 55% of their games, while those that shot 39% or better won about 72% to 74%, well above the 65% average. Threes are worth 50% more than twos, so a team that makes its threes scores more points on the same number of shots. Good shooters also force defenders to guard them far from the basket, which opens up easier shots inside, and a hot shooting night can carry a less talented team through a single game. For bettors, a strong 3-point shooting team is a good candidate to beat its seed.
+
+
+### Does shooting more 3s help?
+
+```{r}
+ggplot(mmadness, aes(x = factor(team1_win, labels = c("Lost", "Won")), y = fg3a_per_fga_pct.1, fill = factor(team1_win, labels = c("Lost", "Won")))) +
+  geom_boxplot(width = 0.5, outlier.alpha = 0.3) +
+  scale_fill_manual(values = c("Lost" = gray, "Won" = blue)) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Share of Shots From 3: Team 1 Wins vs. Losses", x = "Team 1", y = "Team 1 share of shots taken from 3", fill = "Team 1")
+```
+
+This boxplot compares how often team 1 shot threes in the games it won and the games it lost. Shooting more threes does not help: the two boxes are almost identical, and both winners and losers took about 34% of their shots from three. Just because a team shoots more threes does not mean they all go in, and a missed three is often a trade of a closer, higher-percentage shot for a worse one. Teams that rely on threes are also streaky, so on a cold night they can lose to anyone, which is risky in a one-and-done tournament. Together with the last chart, this tells us that **making** threes matters, not **taking** them, so a bettor should not back a team just because it plays a 3-point-heavy style.
+
+
+### Overall shooting efficiency
+
+```{r}
+ggplot(mmadness, aes(x = efg_pct.1, fill = factor(team1_win, labels = c("Lost", "Won")))) +
+  geom_density(alpha = 0.55, color = NA) +
+  scale_fill_manual(values = c("Lost" = gray, "Won" = blue)) +
+  scale_x_continuous(labels = scales::percent) +
+  labs(title = "Team 1 Effective FG %: Wins vs. Losses", x = "Team 1 season effective FG %", y = "Density", fill = "Team 1")
+```
+
+This density plot shows the spread of team 1's effective field goal % in the games it won (blue) and lost (grey). The blue curve sits clearly to the right where team 1 winners had a median effective FG % of about 52.8%, compared with 52.1% for losers, and most of the teams above 55% are winners. Effective FG % counts every shot and gives extra credit for threes, so it measures exactly how many points a team gets per shot, and basketball comes down to scoring more points per possession than the other team. Because it combines twos and threes, it captures a team's whole offense, which is why it is a stronger sign of winning than 3-point % alone. This makes it one of the most useful shooting variables for our model.
+
+
+### Rebounding
+
+```{r}
+ggplot(mmadness, aes(x = trb_pct.1, y = team1_win)) +
+  geom_jitter(height = 0.05, alpha = 0.25, color = "#8c8c8c", size = 1.2) +
+  geom_smooth(method = "glm", method.args = list(family = "binomial"),
+              color = blue, fill = blue, alpha = 0.15, linewidth = 1) +
+  labs(title = "Team 1 Rebounding % vs. Chance of Winning", x = "Team 1 season rebounding % (share of all rebounds)", y = "Team 1 won (1) or lost (0)")
+```
+
+This scatter plot shows each game as a dot (1 = team 1 won, 0 = lost), and the blue line is a logistic regression curve showing team 1's chance of winning at each rebounding level. The line slopes up where a team 1 that grabbed more rebounds had a higher chance of winning. Every rebound decides who gets the ball and an offensive rebound gives a team a second chance to score. A defensive rebound ends the opponent's possession. A team that wins the rebounding battle simply gets more shots than its opponent, even if both teams shoot equally well. Rebounding teams also tend to be bigger and more physical, which holds up well against strong tournament opponents, and this curve is a preview of how the variable will behave in our logistic regression.
+
+
+### Turnovers
+
+```{r}
+mmadness$tov_group <- cut(mmadness$tov_pct.1, c(0, 14, 16, 18, 30), right = FALSE,
+                          labels = c("Under 14%", "14-16%", "16-18%", "Over 18%"))
+
+ggplot(mmadness, aes(x = tov_group, y = team1_win)) +
+  stat_summary(fun = mean, geom = "bar", fill = blue, width = 0.65) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Team 1 Win Rate by Turnover Rate", x = "Team 1 season turnover % (share of possessions ending in a turnover)", y = "Team 1 win rate")
+```
+
+This bar chart groups team 1 by its turnover rate and shows its win rate in each group. Fewer turnovers lead to more wins. A turnover is a possession that ends with zero points, and it often gives the other team an easy fast-break basket. Teams that take care of the ball usually have experienced, steady guards, which matters most in close, high-pressure tournament games. For bettors, a sloppy team with a good seed is one to be careful about.
+
+
+### Defense
+
+```{r}
+ggplot(mmadness, aes(x = factor(team1_win, labels = c("Lost", "Won")), y = fg_pct_opp.1, fill = factor(team1_win, labels = c("Lost", "Won")))) +
+  geom_violin(color = NA) +
+  geom_boxplot(width = 0.1, fill = "white") +
+  scale_fill_manual(values = c("Lost" = gray, "Won" = blue)) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Opponents' FG % (Defense): Team 1 Wins vs. Losses", x = "Team 1", y = "FG % team 1 allowed during the season", fill = "Team 1")
+```
+
+This violin plot shows the full spread of team 1's defense in wins and losses, with a small boxplot inside each. fg_pct_opp is the field goal percentage a team allowed its opponents, so lower means better defense. The winning side sits lower (a median of 41.0% allowed vs. 41.5% for losses), and the very best defenses, around 37% to 38%, are mostly winners. Holding the other team to bad shooting is the other half of outscoring them. Defense is also more reliable than offense: shooting can go cold on any night, but effort, size, and good positioning show up every game, which is why "defense wins championships" is a popular saying in March.
+
+
+### Experience
+
+```{r}
+ggplot(mmadness, aes(x = factor(team1_win, labels = c("Lost", "Won")), y = exp_avg.1, fill = factor(team1_win, labels = c("Lost", "Won")))) +
+  stat_summary(fun = mean, geom = "bar") +
+  scale_fill_manual(values = c("Lost" = gray, "Won" = blue)) +
+  labs(title = "Average Experience: Team 1 Wins vs. Losses", x = "Team 1", y = "Team 1 average years of experience", fill = "Team 1")
+```
+
+This bar chart compares team 1's average roster experience in the games it won and lost. Surprisingly, winners were slightly **younger**. The gap is small, but it goes the opposite way from what we expected, since older players have been in big games before. A likely reason is that the most talented programs, like Kentucky and Duke, often start top freshmen who leave for the NBA after one year, so their rosters are young but very talented. This could potentially match with a strong RSCI (recruiting) result and suggests that talent matters more than age.
+
+
+## Data Visualization Summary
+
+The better seed wins about 70% of the time, so the seed-based pick is a strong baseline. Underdog wins happen in every round and are most common in close seed matchups, where the seed tells us the least, which is also where bettors and bracket players have the most to gain. Team strength (SRS), strength of schedule, and winning percentage clearly separate winners from losers, even among games with similar seeds, while the year does not. Looking at specific parts of the game, teams that turn the ball over less, hold opponents to a lower shooting percentage, shoot more efficiently, out-rebound their opponent, are taller, and make more of their threes all win noticeably more often. Shooting a lot of threes and playing at a fast pace do not help. This gives us reason to believe that a model built on season statistics can beat simply picking the higher seed, which is what our models test next.
+
+# Model Analysis
+
+Now we will predict whether our team 1 wins based on the features within our dataset. We will use the following models:
+
+- Logistic
+- KNN
+- ANN 
+- Random Forest 
+- SVM
+- Decision Tree
+
+After these are run we will also analyze the results using a stacked model, created with a decision tree that uses each model as an input. 
+
+In our context, overall model accuracy is the most important attribute. Users can either bet that a team will win or lose, so we will treat false negatives and positivies as equally important instead of optimizing for sensitivity or specificy.  
+
+Our data was cleaned and split in a separate file, titled "Data_Cleaning". Each model also has a file including model building and optimization. Only the results of the models will be shown below, using a confusion matrix to evaluate how well the model, built on 50% of the data, predicts the testing data. 
+
+```{r}
+# shows a confusion matrix as a clean table, next to its key accuracy numbers
+show_confusion <- function(cm) {
+  t <- cm$table
+  matrix_table <- data.frame(
+    Prediction = c("Team 1 loses", "Team 1 wins"),
+    `Actually lost` = c(t["0", "0"], t["1", "0"]),
+    `Actually won` = c(t["0", "1"], t["1", "1"]),
+    check.names = FALSE
+  )
+  metrics_table <- data.frame(
+    Measure = c("Accuracy", "Kappa (luck-adjusted)", "Sensitivity", "Specificity"),
+    Value = c(paste0(round(100 * cm$overall["Accuracy"], 2), "%"),
+              round(cm$overall["Kappa"], 4),
+              paste0(round(100 * cm$byClass["Sensitivity"], 1), "%"),
+              paste0(round(100 * cm$byClass["Specificity"], 1), "%"))
+  )
+  knitr::kables(list(knitr::kable(matrix_table, align = "lrr", row.names = FALSE),
+                     knitr::kable(metrics_table, align = "lr", row.names = FALSE)))
+}
+```
+
+## Model scoreboard
+
+```{r, fig.height=4}
+model_files <- c(Logistic = "logistic_confusion_v2.rds", KNN = "knn_confusion.rds",
+                 ANN = "ANN_confusion.rds", `Random Forest` = "rf_confusion.rds",
+                 SVM = "svm_confusion.rds", `Decision Tree` = "tree_confusion.rds",
+                 Stacked = "stacked_confusion.rds")
+scoreboard <- data.frame(
+  Model = names(model_files),
+  Accuracy = sapply(model_files, function(f) readRDS(f)$overall["Accuracy"]),
+  Kappa = sapply(model_files, function(f) readRDS(f)$overall["Kappa"])
+)
+
+# picking the better seed on the same test games
+score_test <- readRDS("testing_data.rds")
+seed_baseline <- mean(ifelse(score_test$seed.1 <= score_test$seed.2, 1, 0) == score_test$winner)
+
+# each dot is a model's accuracy; the line shows how far it is from the seed baseline
+ggplot(scoreboard, aes(x = reorder(Model, Accuracy), y = Accuracy)) +
+  geom_hline(yintercept = seed_baseline, linetype = "dashed", color = "#8c8c8c") +
+  geom_segment(aes(xend = reorder(Model, Accuracy), y = seed_baseline, yend = Accuracy),
+               color = "#c9c9c9", linewidth = 1) +
+  geom_point(shape = 21, fill = blue, color = "white", size = 4, stroke = 1.2) +
+  annotate("text", x = nrow(scoreboard) + 0.6, y = seed_baseline,
+           label = paste0("Pick the higher seed: ", round(100 * seed_baseline, 1), "%"),
+           hjust = -0.03, size = 3.3, color = "#666666") +
+  coord_flip(clip = "off") +
+  scale_x_discrete(expand = expansion(add = c(0.6, 1))) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(title = "Model Accuracy on the Test Games", x = NULL, y = "Share of games predicted correctly")
+
+scoreboard <- scoreboard[order(-scoreboard$Accuracy), ]
+knitr::kable(data.frame(Model = scoreboard$Model,
+                        Accuracy = paste0(round(100 * scoreboard$Accuracy, 2), "%"),
+                        `Kappa (luck-adjusted)` = round(scoreboard$Kappa, 4),
+                        `vs. higher seed` = sprintf("%+.1f pts", 100 * (scoreboard$Accuracy - seed_baseline)),
+                        check.names = FALSE),
+             row.names = FALSE, align = "lrrr")
+```
+
+The stacked model is tested on a smaller set of games (its own 30% holdout), so its accuracy is less precise than the others.
+
+## Logistic
+```{r}
+logistic_confusion <- readRDS("logistic_confusion_v2.rds")
+
+show_confusion(logistic_confusion)
+
+```
+The logistic model correctly predicted 356 winners, and 157 losers. It mistakenly predict 76 winners, false positives, and 93 losers, false negatives. The model had a relatively strong accuracy, 75.22% and a moderate luck-adjusted score of 0.4586. 
+
+
+## KNN
+```{r}
+knn_confusion <- readRDS("knn_confusion.rds")
+
+show_confusion(knn_confusion)
+
+```
+The KNN model correctly predicted 354 winners, and 129 losers. It mistakenly predict 104 winners, false positives, and 95 losers, false negatives. The model had a decently strong accuracy, 70.82% and a lower luck-adjusted score of 0.3453. 
+
+
+
+## ANN
+
+```{r}
+ann_confusion <- readRDS("ANN_confusion.rds")
+
+show_confusion(ann_confusion)
+
+```
+The ANN model correctly predicted 348 winners, and 154 losers. It mistakenly predict 79 winners, false positives, and 101 losers, false negatives. The model had a decently strong accuracy, 73.61% and a lower luck-adjusted score of 0.4263. 
+
+
+
+## Random Forest
+
+```{r}
+rf_confusion <- readRDS("rf_confusion.rds")
+
+show_confusion(rf_confusion)
+
+```
+The random forest model correctly predicted 387 winners, and 112 losers. It mistakenly predict 121 winners, false positives, and 62 losers, false negatives. The model had a decently strong accuracy, 73.17% and a lower luck-adjusted score of 0.3648. 
+
+
+## SVM 
+
+```{r}
+svm_confusion <- readRDS("svm_confusion.rds")
+
+show_confusion(svm_confusion)
+
+```
+The SVM model correctly predicted 367 winners, and 144 losers. It mistakenly predict 89 winners, false positives, and 82 losers, false negatives. The model had a decently strong accuracy, 74.93% and a higher luck-adjusted score of 0.4386. 
+
+
+## Decision Tree
+
+```{r}
+dt_confusion <- readRDS("tree_confusion.rds")
+
+show_confusion(dt_confusion)
+
+```
+```{r, include=FALSE}
+dt_table <- dt_confusion$table
+dt_test <- readRDS("testing_data.rds")
+seed_pick_accuracy <- mean(ifelse(dt_test$seed.1 <= dt_test$seed.2, 1, 0) == dt_test$winner)
+```
+
+The decision tree model, a boosted C5.0 model tuned with cross-validation, correctly predicted `r dt_table["1", "1"]` winners, and `r dt_table["0", "0"]` losers. It mistakenly predicted `r dt_table["1", "0"]` winners, false positives, and `r dt_table["0", "1"]` losers, false negatives. The model had an accuracy of `r round(100 * dt_confusion$overall["Accuracy"], 2)`% and a lower luck-adjusted score of `r round(dt_confusion$overall["Kappa"], 4)`. Simply picking the better seed on the same test games is right `r round(100 * seed_pick_accuracy, 2)`% of the time, so the tree `r ifelse(dt_confusion$overall["Accuracy"] > seed_pick_accuracy, "only just beats", "falls just short of")` the seed pick. It catches `r round(100 * dt_confusion$byClass["Sensitivity"], 1)`% of team 1 wins but only `r round(100 * dt_confusion$byClass["Specificity"], 1)`% of team 1 losses, so like the seeds it leans towards the favourite and misses many upsets. The most used variables are each team's strength of schedule, winning percentage and home and road records. 
+
+
+## Stacked Model
+
+```{r}
+stacked_confusion <- readRDS("stacked_confusion.rds")
+
+show_confusion(stacked_confusion)
+
+```
+The stacked model correctly predicted 116 winners, and 41 losers. It mistakenly predict 36 winners, false positives, and 12 losers, false negatives. The model had a decently strong accuracy, 76.59% and a high luck-adjusted score of 0.4678. 
+
+
+## Model Conclusion
+
+Overall, the strongest predictive model was our stacked model with an accuracy of 76.59% and a luck-adjusted score of 0.4678. The model was created with a smaller testing and training set, so it is key to keep in mind that it may be more/less accurate because it worked with less data. 
+
+According to the official NCAA, higher-seeded (better-ranked) teams win roughly 65% to 70% of all March Madness games overall. However, the exact win rate varies significantly depending on the specific round and seed matchup.Therefore, our model beats the seed-based odds by ~6-11%, and can be considered successful. 
+
+
+# Michigan Example
+
+One line was removed from the data set before the train/test split occured in the data cleaning file. This line contained a game played by Colorado State against Michigan (Colorado State denoted as "Team 1" in the dataset). In this game, during the first round of March Madness 2022, Colorado State was favored to win as the 6th seed, with Michigan the underdog as the 11th seed. During the game, Colorado State was ahead by 15 at poitns in the first half, and entered the second half leading 36-29. Michigan countered, scoring 46 points in the second half to win the game 63-75. Knowing this, we used the model to predict the game to better understand upset performance, as seen below. 
+```{r}
+# Load the predictions
+ann_mich <- readRDS("ann_michigan_pred.rds")
+knn_mich <- readRDS("knn_michigan_pred.rds")
+decision_tree_mich <- readRDS("tree_michigan_prediction.rds")
+svm_mich <- readRDS("svm_michigan_pred.rds")
+rf_mich <- readRDS("rf_michigan_pred.rds")
+logistic_mich <- readRDS("logistic_michigan_pred.rds")
+stacked_mich <- readRDS("stacked_michigan_pred.rds")
+
+probabilities <- c(
+  ANN = as.numeric(ann_mich),
+  KNN = as.numeric(knn_mich),
+  DecisionTree = as.numeric(decision_tree_mich),
+  SVM = as.numeric(svm_mich),
+  RandomForest = as.numeric(rf_mich),
+  Logistic = as.numeric(logistic_mich)
+)
+
+# If 0, then Michigan is predicted to win so "yes"
+predicted_yes_no <- ifelse(probabilities < 0.5, "Yes", "No")
+
+stacked_class <- as.integer(as.character(stacked_mich))
+stacked_yes_no <- ifelse(stacked_class == 0, "Yes", "No")
+
+all_predictions <- c(predicted_yes_no, Stacked = stacked_yes_no)
+
+michigan_table <- data.frame(
+  Model = names(all_predictions),
+  `Michigan win?` = unname(all_predictions),
+  check.names = FALSE
+)
+knitr::kable(michigan_table, row.names = FALSE, align = "lc")
+```
+3 of the 6 input models said that Michigan would lose, and 3 said that Michigan would win. However, when combined into the Stacked model the Stacked model reveals the truth, that Michigan did in fact win! Overall this model reveals that our model can predict upset sometimes. However, injuries and crowd energy are not taken into account at all for this model, and therefore there may be some hidden variables that the model misses sometimes. 
+
+# Financial Analysis
+
+To test whether our predictions could make money, we bet on the stacked model's picks using real sportsbook odds. We used the closing moneylines (the final odds before each game started) from the [Sportsbook Review odds archive](https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm), which covers the 2008 to 2021 tournaments. We only bet on games the stacked model was tested on, since it never saw those games during training. The full analysis is in `FinancialModel.Rmd`.
+
+**How a bet works:** if our team loses, we lose our bet. If it wins, we get our bet back plus a payout based on the moneyline. A $100 bet on a favorite at −200 pays $50, and a $100 bet on an underdog at +150 pays $150.
+
+We compared three ways of betting the same total amount on the same games:
+
+1. **Strategy 1:** bet $100 on the stacked model's pick in every game.
+2. **Strategy 2:** bet more on the picks the model is more confident about, and less on the others.
+3. **Benchmark:** bet $100 on the higher seed in every game, which shows what happens without a model.
+
+```{r}
+financial_results <- readRDS("financial_results.rds")
+
+knitr::kable(financial_results$comparison_table, row.names = FALSE, align = "lrrrrrr")
+```
+
+```{r}
+running <- financial_results$running_profit
+
+ggplot(running, aes(x = bet_number)) +
+  geom_step(aes(y = strategy1, color = "Strategy 1: $100 on every pick"), linewidth = 0.8) +
+  geom_step(aes(y = strategy2, color = "Strategy 2: more on confident picks"), linewidth = 0.8) +
+  geom_step(aes(y = higher_seed, color = "Benchmark: always bet the higher seed"), linewidth = 0.8) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "#8c8c8c") +
+  scale_color_manual(values = c("Strategy 1: $100 on every pick" = blue,
+                                "Strategy 2: more on confident picks" = orange,
+                                "Benchmark: always bet the higher seed" = "#8c8c8c"),
+                     breaks = c("Strategy 1: $100 on every pick",
+                                "Strategy 2: more on confident picks",
+                                "Benchmark: always bet the higher seed")) +
+  scale_y_continuous(labels = scales::dollar) +
+  labs(title = "Running Profit from Betting on Tournament Games",
+       x = "Number of bets (in the order the games were played)", y = "Total profit", color = NULL) +
+  theme(legend.direction = "vertical")
+```
+
+<details class="data-table"><summary>Profit by tournament year</summary>
+
+```{r, echo=FALSE}
+knitr::kable(financial_results$year_table, align = "lrrrr")
+```
+
+</details>
+
+```{r, include=FALSE}
+s1 <- financial_results$comparison[1, ]
+s2 <- financial_results$comparison[2, ]
+hs <- financial_results$comparison[3, ]
+dogs <- financial_results$underdog
+dollar_text <- function(x) paste0(ifelse(x < 0, "-$", "$"), format(abs(x), big.mark = ","))
+```
+
+**The model made money where the seeds did not.** Betting $100 on every stacked model pick made `r dollar_text(s1$net_profit)` on `r s1$bets` games, a `r s1$return_pct`% return on the money bet, picking `r s1$correct` of `r s1$bets` games correctly. Always betting the higher seed on the same games `r ifelse(hs$net_profit >= 0, "made", "lost")` `r dollar_text(abs(hs$net_profit))` with `r hs$correct` correct picks. Picking winners more often than the seeds is what turned into profit.
+
+**Betting more on confident picks did not help.** Strategy 2 made `r dollar_text(s2$net_profit)`, `r ifelse(s2$net_profit < s1$net_profit, "less", "more")` than Strategy 1. The stacked model only gives two different probabilities, so the two strategies are very similar, and the model's less confident picks included more underdogs, which pay the most when they win.
+
+**Most of the profit came from underdogs.** The model picked the underdog in `r dogs$bets` games and won `r dogs$wins` of them, which made `r dollar_text(dogs$profit)`, about `r dogs$share`% of Strategy 1's profit. Many of these were teams that went on surprise tournament runs, such as UConn in 2014 and Syracuse in 2016.
+
+**These profits are likely higher than they would be in real life.** As discussed in the limitations, our team statistics include the tournament games themselves, so a team that goes on a deep run looks stronger in our data than it did before the tournament. This makes those underdog runs easier for the model to spot than it would be for a real bettor, who only has pre-tournament statistics. We also only had odds for `r s1$bets` of our test games, so a few big underdog wins swing the totals a lot. We therefore treat these results as an upper bound: the model would have been profitable in this backtest, but we would need to retrain it on pre-tournament statistics before expecting similar profits in practice.
+
+# Conclusion and Recommendation
+
+Overall, our model performed significantly better than guessing based on the higher seed, and betting $100 on each of its picks would have made `r dollar_text(s1$net_profit)` on `r s1$bets` games (a `r s1$return_pct`% return), while always betting the higher seed `r ifelse(hs$net_profit >= 0, "made", "lost")` `r dollar_text(abs(hs$net_profit))`. These profits are likely overstated because of the data leakage described in the limitations, so they are an upper bound rather than what we would expect in practice. We see three main audience for this model that would benefit. 
+
+## Implementation
+
+1) **General Public**: The general public, people such as busy college students and full time workers who are interested in participating in march madness bracket creation could benefit from increased analysis when betting. 
+
+Implementation approach: 
+
+- Offer a simple bracket assistant that displays each game’s predicted win probability, teams’ seeds, and important stats. 
+- Highlight games where the model disagrees with the seed-based favorite, and briefly explain the factors behind the prediction, such as team strength, schedule, shooting efficiency, or turnover rate. 
+- Let users compare a model-guided bracket with their own picks, while making clear that probabilities describe historical patterns only, and cannot guarantee betting success.
+
+
+2) **College Coaching Staff**: College coaching staff could flag match ups that are tougher than seed-based comparisons suggest, and use the model to prioritize pre-game decisions. 
+
+Implementation approach: 
+
+- Give coaching staff and analysts  a matchup dashboard comparing  teams’ season statistics and model-estimated win probabilities.
+- The dashboard could flag potential mismatches in areas such as strength of schedule, shooting efficiency, rebounding, or turnovers, helping staff decide which matchups need closer review and game-planning attention. 
+- Treat  model as just an input to the coaching process, with staff combining it with other preexisting methods including current scouting, player health, and tactical information.
+- Coaches should be able to see the factors behind each flag and should not use the model as a substitute for scouting or professional judgment.
+
+
+3) **Sports Media**: Sports media platforms could drive engagement with model-backed content, e.g. ESPN articles on “How to Build an Optimized Bracket” or “Who could be this year’s underdog?”
+
+Implementation approach: 
+
+- Use matchup probabilities and concise statistical explanations within articles, broadcasts, or interactive bracket tools. 
+- Use the model to identify games where its prediction differs from the seed favorite, then give readers context on why the matchup is notable. 
+- Present the model’s record and limitations alongside predictions, and update the analysis when new, relevant team information becomes available.
+
+
+**Risks/Considerations:**
+
+- Model could be considered a sure-thing by users, so highlighting model accuracy and risks for users. 
+- The model cannot include crowd spirit, injuries, or other key variables.
+- Update model after every game and reevaluate model performance to spot if macro-level changes have occured that impact prediction abilities. 
+
+## Limitations 
+
+**Data Leakage**: As discussed in the introduction, our data includes information from the tournament games themselves in the overall reported statistics. For a prediction to reflect what would have been known before tipoff, every statistic must be calculated using only information available before the specific game. Otherwise, the model may indirectly use knowledge of later tournament performance, making its test accuracy look stronger than its true pregame performance. Therefore before implementing the model into any of the described settings we would need to clean each column of the data and remove the information from games that occur further into the tournament. 
+
+**Incomplete Data**: The cleaning process removes columns with substantial missing data and excludes games that still have missing values. This leaves fewer games for training and evaluation and may affect how representative the remaining sample is.
+
+
+
+
+
+<script>
+// Page navigation: move the contents to the top of the page as a navigation bar,
+// use short labels, and highlight the section currently on screen.
+document.addEventListener("DOMContentLoaded", function () {
+  var toc = document.getElementById("TOC");
+  var container = document.querySelector(".main-container");
+  if (!toc || !container) return;
+  container.insertBefore(toc, container.firstChild);
+
+  var shortNames = {
+    "introduction-and-problem-statement": "Introduction",
+    "conclusion-and-recommendation": "Conclusion"
+  };
+  var links = Array.prototype.slice.call(toc.querySelectorAll("a"));
+  var sections = links.map(function (a) {
+    var id = a.getAttribute("href").slice(1);
+    if (shortNames[id]) a.textContent = shortNames[id];
+    return document.getElementById(id);
+  });
+
+  function update() {
+    var current = 0;
+    sections.forEach(function (s, i) {
+      if (s && s.getBoundingClientRect().top < 140) current = i;
+    });
+    links.forEach(function (a, i) { a.classList.toggle("active", i === current); });
+    toc.classList.toggle("is-stuck", toc.getBoundingClientRect().top <= 0 && window.scrollY > 40);
+  }
+  window.addEventListener("scroll", update, { passive: true });
+  update();
+});
+</script>
