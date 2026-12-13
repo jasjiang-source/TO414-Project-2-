@@ -30,6 +30,8 @@ We are using the NCAA Men's March Madness dataset compiled by G. M. Tanner ([git
 
 Each row is one tournament game between "team 1" and "team 2" and has 134 columns: each team's seed, name, and conference, the round and year, the winner, and about 60 season statistics for each team (winning percentage, strength of schedule, shooting, rebounding, turnovers, and so on).
 
+*One key note, that we will discuss further in the limitations of our model is that the data includes information from the tournament in the data.Therefore the model may be learning slightly based on data that occurs after a game is completed, influencing its predictive power.* 
+
 ## Why it is important
 
 March Madness is one of the biggest betting events in American sports, with billions of dollars wagered every year and tens of millions of bracket contest entries. The selection committee's seeds are the public's main guide to who should win. Most bracket players lean heavily on seeds, and the betting public tends to back the better-seeded team. Higher seeds win roughly 65% to 70% of tournament games, which means about 1 in 3 games goes against the seeds. Anyone who can tell **which** games those will be has an edge.
@@ -456,9 +458,53 @@ data.frame(
 
 # Financial Analysis
 
+[SEAN INSERT FINANCIAL STUFF HERE]
 
 # Conclusion and Recommendation
 
+Overall, our model performed significantly better than guessing based on the higher seed, and would result in [INSERT FINAL FINANCIAL DETAILS]. We see three main audience for this model that would benefit. 
+
+## Implementation
+
+1) **General Public**: The general public, people such as busy college students and full time workers who are interested in participating in march madness bracket creation could benefit from increased analysis when betting. 
+
+Implementation approach: 
+
+- Offer a simple bracket assistant that displays each game’s predicted win probability, teams’ seeds, and important stats. 
+- Highlight games where the model disagrees with the seed-based favorite, and briefly explain the factors behind the prediction, such as team strength, schedule, shooting efficiency, or turnover rate. 
+- Let users compare a model-guided bracket with their own picks, while making clear that probabilities describe historical patterns only, and cannot guarantee betting success.
+
+
+2) **College Coaching Staff**: College coaching staff could flag match ups that are tougher than seed-based comparisons suggest, and use the model to prioritize pre-game decisions. 
+
+Implementation approach: 
+
+- Give coaching staff and analysts  a matchup dashboard comparing  teams’ season statistics and model-estimated win probabilities.
+- The dashboard could flag potential mismatches in areas such as strength of schedule, shooting efficiency, rebounding, or turnovers, helping staff decide which matchups need closer review and game-planning attention. 
+- Treat  model as just an input to the coaching process, with staff combining it with other preexisting methods including current scouting, player health, and tactical information.
+- Coaches should be able to see the factors behind each flag and should not use the model as a substitute for scouting or professional judgment.
+
+
+3) **Sports Media**: Sports media platforms could drive engagement with model-backed content, e.g. ESPN articles on “How to Build an Optimized Bracket” or “Who could be this year’s underdog?”
+
+Implementation approach: 
+
+- Use matchup probabilities and concise statistical explanations within articles, broadcasts, or interactive bracket tools. 
+- Use the model to identify games where its prediction differs from the seed favorite, then give readers context on why the matchup is notable. 
+- Present the model’s record and limitations alongside predictions, and update the analysis when new, relevant team information becomes available.
+
+
+**Risks/Considerations:**
+
+- Model could be considered a sure-thing by users, so highlighting model accuracy and risks for users. 
+- The model cannot include crowd spirit, injuries, or other key variables.
+- Update model after every game and reevaluate model performance to spot if macro-level changes have occured that impact prediction abilities. 
+
+## Limitations 
+
+**Data Leakage**: As discussed in the introduction, our data includes information from regular season games included in the overall reported statistics. For a prediction to reflect what would have been known before tipoff, every statistic must be calculated using only information available before the specific game. Otherwise, the model may indirectly use knowledge of later tournament performance, making its test accuracy look stronger than its true pregame performance. Therefore before implementing the model into any of the described settings we would need to clean each column of the data and remove the information from games that occur further into the tournament. 
+
+**Incomplete Data**: The cleaning process removes columns with substantial missing data and excludes games that still have missing values. This leaves fewer games for training and evaluation and may affect how representative the remaining sample is.
 
 
 
