@@ -13,20 +13,47 @@ output:
 knitr::opts_chunk$set(echo = TRUE)
 ```
 
+# Overview
+
+Our stacked model predicts the winner of NCAA tournament games. Here we ask
+whether those predictions would have made money if we had bet on them using
+real sportsbook odds.
+
+We compare three ways of betting on the same games:
+
+1. **Strategy 1: bet $100 on the model's pick in every game.**
+2. **Strategy 2: bet more on the model's confident picks.** We bet the same
+   total amount as Strategy 1, but put more money on games where the model is
+   more sure of its pick.
+3. **Benchmark: bet $100 on the higher seed in every game.** This shows what
+   happens without a model, using only the tournament seeding.
+
 # Assumptions
 
-* We bet $100 on the team our stacked model predicts will win each game.
-  We also try a version where the amount we bet depends on how confident the
-  model is (see "Betting more on confident picks").
-* **Cost:** the amount we bet, $100 per game.
-* **Payout:** depends on the moneyline odds. If we lose, we lose the $100. If we win, we get the $100 back plus a payout:
-  * Favorite (negative moneyline, e.g. −200): payout = 100 / |moneyline| × $100 (the moneyline without its minus sign), e.g. 100 / 200 × $100 = $50
-  * Underdog (positive moneyline, e.g. +150): payout = moneyline
-  * For a bet other than $100, the payout scales the same way: a $50 bet pays half as much.
+* **What we bet on:** the team each strategy picks to win, at the closing
+  moneyline (the final odds before the game started).
+* **Cost:** the amount we bet. Strategy 1 and the benchmark bet $100 per game.
+  Strategy 2 bets the same total, split differently between games.
+* **Payout:** if our team loses, we lose our bet. If our team wins, we get our
+  bet back plus a payout that depends on the moneyline:
+  * Favorite (negative moneyline, e.g. −200): payout = 100 / |moneyline| × bet
+    (the moneyline without its minus sign). A $100 bet at −200 pays
+    100 / 200 × $100 = $50.
+  * Underdog (positive moneyline, e.g. +150): payout = moneyline / 100 × bet.
+    A $100 bet at +150 pays $150.
 
 # Loading the data
 
-The stacked model's predictions come from `stacked.Rmd`. The betting odds come from `tournament_odds.csv`, which contains the closing moneylines for every tournament game from 2008 to 2021, as listed in the [Sportsbook Review odds archive](https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm). We couldn't find free odds for 2001–2007 or 2022–2025, so we can only bet on games from 2008–2021.
+The stacked model's predictions come from `stacked.Rmd`. We only use the games
+the stacked model was tested on (its 30% holdout), since it never saw those
+games while it was being trained.
+
+The betting odds come from `tournament_odds.csv`, which has the closing
+moneylines for every tournament game from 2008 to 2021, from the
+[Sportsbook Review odds archive](https://www.sportsbookreviewsonline.com/scoresoddsarchives/ncaabasketball/ncaabasketballoddsarchives.htm).
+We couldn't find free odds for 2001–2007 or 2022–2025, so we can only bet on
+games from 2008–2021. Each game is matched to its odds using `row_id`, the
+game's row number in the original data file.
 
 ```{r}
 stacked_results <- readRDS("stacked_predictions.rds")
@@ -55,13 +82,14 @@ game_counts <- data.frame(
 knitr::kable(game_counts)
 ```
 
-# Profit function
+# Calculating profit
 
-Follows our plan: a loop goes through every game and adds up what we get back
-from the games we predicted correctly. The if statement handles favorites and
-underdogs differently. Then we subtract the total cost (the total of all our
-bets, which is $100 × number of bets when we always bet $100) to get the net
-profit or loss.
+`profit()` works out how a strategy did over all its games. A loop goes
+through every game and adds up what we get back from the games we picked
+correctly: our bet plus the payout. The if statement handles favorites and
+underdogs differently, since their payouts are calculated differently. Then
+we subtract the total cost (the total of all our bets) to get the net profit
+or loss.
 
 ```{r}
 profit <- function(games) {
@@ -92,8 +120,8 @@ profit <- function(games) {
 }
 ```
 
-To make the results easier to read, `nice_table()` turns the output of
-`profit()` into a formatted table, with dollar signs, commas and percentages:
+`nice_table()` formats the output of `profit()` as a readable table, with
+dollar signs, commas and percentages:
 
 ```{r}
 # turns a number into dollars, e.g. 4031 -> "$4,031" and -81 -> "-$81"
@@ -115,8 +143,8 @@ nice_table <- function(results) {
 }
 ```
 
-We also want the profit from each single game, for the chart and the
-by-year table:
+`game_profit()` gives the profit or loss from each single game, which we use
+for the running-profit chart and the profit-by-year table:
 
 ```{r}
 game_profit <- function(games) {
@@ -136,38 +164,25 @@ game_profit <- function(games) {
 }
 ```
 
-# Betting on every game
+# Strategy 1: Bet $100 on every pick
 
-Bet $100 on the stacked model's pick in every game.
+We bet $100 on the stacked model's predicted winner in every game.
 
 ```{r}
 model_bets <- bets
 knitr::kable(nice_table(profit(model_bets)), row.names = FALSE, align = "rrrrrr")
 ```
 
-For comparison, here's what happens if we ignore the model and always bet on
-the higher seed (the team with the lower seed number). When both teams have the
-same seed, which can happen in the Final Four and championship, we bet on the
-team with the lower moneyline.
+# Strategy 2: Bet more on confident picks
 
-```{r}
-higher_seed <- bets
-higher_seed$prediction <- ifelse(higher_seed$seed.1 < higher_seed$seed.2, 1,
-                          ifelse(higher_seed$seed.1 > higher_seed$seed.2, 0,
-                          ifelse(higher_seed$ml.1 < higher_seed$ml.2, 1, 0)))
-higher_seed$pick_ml <- ifelse(higher_seed$prediction == 1, higher_seed$ml.1, higher_seed$ml.2)
-knitr::kable(nice_table(profit(higher_seed)), row.names = FALSE, align = "rrrrrr")
-```
+The stacked model also gives a probability that its pick wins. In this
+strategy, we put more money on the picks the model is more sure about. To
+compare fairly with Strategy 1, we bet the **same total amount** ($100 × number
+of games), just spread differently:
 
-# Betting more on confident picks
-
-Instead of always betting $100, we bet more when the stacked model is more
-confident in its pick. To keep the comparison fair, we bet the **same total
-amount** as the $100 strategy ($100 × number of games), just spread differently:
-
-1. Give each game a weight: how far the model's probability for our pick is
-   above a coin flip (probability − 50%). A 50% pick gets no weight, since the
-   model has no opinion.
+1. Give each game a weight: how far the model's probability for its pick is
+   above a coin flip (probability − 50%). A 50% pick would get no weight, since
+   the model has no opinion.
 2. Split the total money between the games in proportion to their weights:
    bet = weight / (total of all weights) × total money.
 
@@ -183,7 +198,7 @@ knitr::kable(nice_table(profit(sized_bets)), row.names = FALSE, align = "rrrrrr"
 ```
 
 The stacked model is a decision tree, so it only gives two different
-probabilities. That means there are only two bet sizes:
+probabilities. That means this strategy only uses two bet sizes:
 
 ```{r}
 bet_sizes <- aggregate(bet ~ round(model_prob, 3), data = sized_bets, FUN = length)
@@ -193,16 +208,39 @@ bet_sizes$`Model's probability` <- paste0(bet_sizes$`Model's probability` * 100,
 knitr::kable(bet_sizes, align = "rrr")
 ```
 
+# Benchmark: Always bet the higher seed
+
+To see whether the model adds anything, we compare it with a simple strategy
+that doesn't use a model at all: bet $100 on the higher seed (the team with the
+lower seed number) in every game. When both teams have the same seed, which can
+happen in the Final Four and championship, we bet on the team with the lower
+moneyline.
+
+```{r}
+higher_seed <- bets
+higher_seed$prediction <- ifelse(higher_seed$seed.1 < higher_seed$seed.2, 1,
+                          ifelse(higher_seed$seed.1 > higher_seed$seed.2, 0,
+                          ifelse(higher_seed$ml.1 < higher_seed$ml.2, 1, 0)))
+higher_seed$pick_ml <- ifelse(higher_seed$prediction == 1, higher_seed$ml.1, higher_seed$ml.2)
+knitr::kable(nice_table(profit(higher_seed)), row.names = FALSE, align = "rrrrrr")
+```
+
 # Comparison
+
+All three strategies bet the same total amount on the same games, so their net
+profits can be compared directly.
 
 ```{r}
 comparison <- rbind(profit(model_bets), profit(sized_bets), profit(higher_seed))
-rownames(comparison) <- c("Bet the stacked model's pick ($100 each)",
-                          "Bet the stacked model's pick (sized by confidence)",
-                          "Always bet the higher seed ($100 each)")
+rownames(comparison) <- c("Strategy 1: $100 on every pick",
+                          "Strategy 2: more on confident picks",
+                          "Benchmark: always bet the higher seed")
 comparison_table <- cbind(Strategy = rownames(comparison), nice_table(comparison))
 knitr::kable(comparison_table, row.names = FALSE, align = "lrrrrrr")
 ```
+
+The chart shows each strategy's total profit as the games go by, in roughly
+the order they were played.
 
 ```{r}
 model_bets$profit <- game_profit(model_bets)
@@ -216,11 +254,11 @@ plot(cumsum(model_bets$profit), type = "s", col = "blue", lwd = 2,
 lines(cumsum(sized_bets$profit), type = "s", col = "darkorange", lwd = 2)
 lines(cumsum(higher_seed$profit), type = "s", col = "gray50", lwd = 2)
 abline(h = 0, lty = 2)
-legend("topleft", legend = c("Stacked model ($100 each)", "Stacked model (sized by confidence)", "Always bet the higher seed"),
+legend("topleft", legend = c("Strategy 1: $100 on every pick", "Strategy 2: more on confident picks", "Benchmark: always bet the higher seed"),
        col = c("blue", "darkorange", "gray50"), lwd = 2, bty = "n")
 ```
 
-Profit by year:
+Profit by tournament year:
 
 ```{r}
 by_year <- merge(aggregate(profit ~ year, data = model_bets, FUN = sum),
@@ -232,8 +270,8 @@ games_per_year <- aggregate(profit ~ year, data = model_bets, FUN = length)
 year_table <- data.frame(
   Year = by_year$year,
   Games = games_per_year$profit,
-  `Stacked model ($100)` = dollars(round(by_year$profit_model)),
-  `Stacked model (sized)` = dollars(round(sized_by_year$profit)),
+  `Strategy 1` = dollars(round(by_year$profit_model)),
+  `Strategy 2` = dollars(round(sized_by_year$profit)),
   `Higher seed` = dollars(round(by_year$profit_higher_seed)),
   check.names = FALSE
 )
@@ -242,8 +280,8 @@ year_table <- data.frame(
 year_table <- rbind(year_table,
                     data.frame(Year = "Total",
                                Games = sum(games_per_year$profit),
-                               `Stacked model ($100)` = dollars(round(sum(model_bets$profit))),
-                               `Stacked model (sized)` = dollars(round(sum(sized_bets$profit))),
+                               `Strategy 1` = dollars(round(sum(model_bets$profit))),
+                               `Strategy 2` = dollars(round(sum(sized_bets$profit))),
                                `Higher seed` = dollars(round(sum(higher_seed$profit))),
                                check.names = FALSE))
 
@@ -256,22 +294,44 @@ knitr::kable(year_table, align = "lrrrr")
 mb <- profit(model_bets)
 sb <- profit(sized_bets)
 hs <- profit(higher_seed)
+
+# Strategy 1 bets where the model picked the underdog (the team with the higher moneyline)
+other_ml <- ifelse(model_bets$prediction == 1, model_bets$ml.2, model_bets$ml.1)
+underdog <- model_bets$pick_ml > other_ml
+underdog_bets <- sum(underdog)
+underdog_wins <- sum(underdog & model_bets$prediction == model_bets$winner)
+underdog_profit <- round(sum(model_bets$profit[underdog]))
+underdog_share <- round(underdog_profit / mb$net_profit * 100)
 ```
 
-Betting $100 on every game the stacked model picked made **$`r mb$net_profit`**
-on `r mb$bets` bets (`r mb$return_pct`% return), picking `r mb$correct` of
-`r mb$bets` games correctly. For comparison, always betting on the higher seed
-`r ifelse(hs$net_profit >= 0, "made", "lost")` $`r abs(hs$net_profit)` on the
-same games (`r hs$correct` correct).
+**Strategy 1 did best.** Betting $100 on every game the stacked model picked
+made **`r dollars(mb$net_profit)`** on `r mb$bets` bets
+(`r mb$return_pct`% return), picking `r mb$correct` of `r mb$bets` games
+correctly. On the same games, always betting on the higher seed
+`r ifelse(hs$net_profit >= 0, "made", "lost")` `r dollars(abs(hs$net_profit))`
+(`r hs$correct` correct), so the model picked winners noticeably better than
+seeding alone.
 
-Betting the same total amount but putting more on the model's confident picks
-made $`r sb$net_profit` (`r sb$return_pct`% return), compared with
-$`r mb$net_profit` when betting $100 on every game.
-`r ifelse(sb$net_profit > mb$net_profit, "Sizing bets by confidence made more money", "Sizing bets by confidence made less money")`,
-but since the stacked model only gives two probabilities, the two strategies
-are very similar. In our games, the model's less confident picks included more
-underdogs, which pay more when they win, so betting less on those picks gave up
-some of the biggest payouts.
+**Betting more on confident picks did not help.** Strategy 2 made
+`r dollars(sb$net_profit)` (`r sb$return_pct`% return) on the same total
+amount. Because the stacked model only gives two probabilities, the two
+strategies are very similar. The difference comes from underdogs: the model's
+less confident picks included more underdogs, which pay the most when they
+win, so betting less on those picks gave up some of the biggest payouts.
+
+**Most of the profit comes from a few underdog picks.** The model picked the
+underdog in `r underdog_bets` games and won `r underdog_wins` of them, which
+made `r dollars(underdog_profit)`, about `r underdog_share`% of Strategy 1's
+profit. Many of these were teams that went on surprise tournament runs, such as
+UConn in 2014 and Syracuse in 2016.
+
+**These profits are higher than we would expect in real life.** Our team stats
+include the tournament games themselves (see Caveats), which makes it easier
+for the model to spot teams that will go on deep runs. A real bettor, like the
+sportsbook, would only have the stats from before the tournament. So our
+results show the model would have been profitable in this backtest, but we
+treat them as an upper bound rather than a realistic expectation. A fair test
+would retrain the models on pre-tournament stats.
 
 # Caveats
 
@@ -280,9 +340,8 @@ some of the biggest payouts.
   For example, Memphis 2008 has a win % of 0.950 (38-2, its final record) instead
   of 0.971 (33-1, going into the tournament). Teams that go far in the
   tournament look better in the data, so the models partly "see" the results.
-  That makes these profits higher than they would be in real life, where the
-  sportsbook and the bettor only know the stats from before the tournament.
-* **Small sample.** Only the stacked model's 30% holdout games from 2008–2021
-  have odds, so a few big underdog wins can swing the total a lot.
+* **Small sample.** Only the stacked model's holdout games from 2008–2021 have
+  odds, so we bet on just `r mb$bets` games. A few big underdog wins can swing
+  the totals a lot.
 * **Closing lines.** These are the final odds before tip-off, which are the
   hardest to beat.
