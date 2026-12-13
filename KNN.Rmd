@@ -9,6 +9,16 @@ output:
     code_folding: hide
 ---
 
+# KNN Model 
+
+KNN is the most intuitive model we use. To predict a new game, it finds the k past games that look the most like it (similar seeds, similar records, similar shooting, and so on), and lets those games vote. If most of the similar games were won by team 1, KNN picks team 1. In basketball terms, it is like saying "the last 20 times a team that looked like this played a team that looked like that, who usually won?"
+
+It reads the training and testing files saved by `Data_Cleaning.Rmd`, so it uses exactly the same games as everyone else's model. At the end, it saves the KNN's predicted probabilities for the test games as `knn_stacked_probability.rds`, so they can go into the group's stacked model.
+
+### Baselines to Beat
+
+Every model is scored on the same 682 test games. Always picking team 1 is right 65.8% of the time, and picking the better seed is right 71.4% of the time. Picking by seed is how most people fill out a bracket, so 71.4% is the real bar the KNN has to clear.
+
 # Loading in the cleaned and split data
 ```{r}
 madness_train <- readRDS("training_data.rds")
@@ -16,6 +26,9 @@ madness_test <- readRDS("testing_data.rds")
 ```
 
 # Preparing the data
+
+KNN decides which games are "similar" by measuring the distance between them, so every statistic has to be on the same scale. Without this, a column like points per game (around 70) would completely overpower a column like win percentage (around 0.7), and KNN would basically be matching games on scoring alone. We use min-max normalization from class to put every column on a 0-1 scale. We also separate the predictors from the outcome (`winner`), because KNN takes the labels in a separate argument.
+
 ```{r}
 # Separate predictors and outcome
 X_train <- subset(madness_train, select = -winner)
@@ -34,7 +47,10 @@ knn_test <- as.data.frame(lapply(X_test, normalize))
 summary(knn_train)
 ```
 
-# Running Model
+# Creating the Model
+
+A common starting point for k is the square root of the number of training games. With about 682 training games, that gives k = 26, so each test game is decided by a vote of its 26 most similar training games.
+
 ```{r}
 
 # Use the square root of the number of training rows as the number of nearest neighbors
@@ -42,6 +58,7 @@ k_start <- round(sqrt(nrow(knn_train)))
 
 library(class)
 
+set.seed(12345)
 madness_test_pred_knn <- knn(
   train = knn_train,
   test = knn_test,
@@ -52,6 +69,9 @@ madness_test_pred_knn <- knn(
 ```
 
 # Prediction and Evaluation
+
+We compare the starting model's predictions to the actual winners of the test games.
+
 ```{r}
 
 knn_results <- list(
@@ -70,15 +90,20 @@ knn_confusion <- confusionMatrix(
 knn_confusion
 ```
 
-# Improving the model 
-```{r}
+**Comment:** The starting model is a reasonable first try, but k = 26 was picked by a rule of thumb, not because it is the best number for March Madness games. Next, we test other values of k.
 
+# Improving the model 
+
+The value of k controls how many past games get a vote. A very small k (like 1) means the prediction rests on the single most similar game, so one fluke result, like a buzzer beater, can decide it. A large k smooths out the flukes, but if k gets too big, the "neighbors" stop being very similar to the game we are predicting. We test every odd k from 1 up to the square root of the training size (odd values avoid tie votes) and keep the one with the highest accuracy.
+
+```{r}
 # Try odd k values from 1 to the square root of the training set size
 k_values <- seq(1, round(sqrt(nrow(knn_train))), by = 2)
 
 knn_accuracy <- data.frame(k = k_values, accuracy = NA_real_)
 
 for (i in seq_along(k_values)) {
+  set.seed(12345)
   pred <- knn(
     train = knn_train,
     test = knn_test,
@@ -98,13 +123,16 @@ for (i in seq_along(k_values)) {
 knn_accuracy
 best_k <- knn_accuracy$k[which.max(knn_accuracy$accuracy)]
 best_k
-
 ```
 
+**Comment:** Accuracy is lowest at k = 1, where a single similar game decides each prediction, and climbs as more neighbors get a vote before levelling off at around 70%. This matches what we would expect in March Madness: any single game can be a fluke, so a prediction is more reliable when it is based on a larger group of similar games. We use best_k, the k with the highest accuracy in the table above, for the final model.
+
 # Final model
+
+We rerun KNN with the best k and keep the vote shares (prob = TRUE) so we can turn them into probabilities for the stacked model.
+
 ```{r}
-
-
+set.seed(12345)
 madness_final_knn <- knn(
   train = knn_train,
   test = knn_test,
@@ -126,19 +154,40 @@ knn_confusion_final <- confusionMatrix(
 )
 
 knn_confusion_final
-
-
 ```
 
+# Confusion Matrix and Interpretation
+
+In this confusion matrix, a **positive** is a team 1 win. Team 1 is the better seed in about three quarters of games, so a team 2 win is usually an underdog win.
+
+**True positives (353):** KNN picked team 1 and team 1 won.
+
+**True negatives (129):** KNN picked team 2 and team 2 won. Most of these are underdog wins that KNN saw coming.
+
+**False positives (101):** KNN picked team 1, but team 2 won. These are mostly underdog wins that KNN missed.
+
+**False negatives (99):** KNN picked team 2, but team 1 won.
+
+**Comment:** The final KNN model has an accuracy of **70.7%**, since it predicted 482 of the 682 test games correctly (353 team 1 wins plus 129 team 2 wins). **Kappa is 0.343.** Sensitivity (team 1 wins called correctly) is 78.1% (353 of 452), and specificity (team 2 wins called correctly) is 56.1% (129 of 230).
+
+**Comment:** KNN beats always picking team 1 (66.3%) and only just beats picking the better seed (70.4%), by about 2 games out of 682, so on its own it adds very little over the seeds. The reason is that KNN treats all 91 statistics as equally important when it decides which games are similar. Bench minutes and average height count just as much as SRS and strength of schedule, even though our data visualization showed that the strength measures matter far more. With so many columns, two games can look "similar" mostly because of stats that do not decide games. KNN is still useful as an input to the stacked model, because it judges games in a completely different way from the other models.
+
+**Comment:** For a bettor, both kinds of mistakes cost the same. You can bet on either team, so a wrong pick on team 1 loses the bet just like a wrong pick on team 2. That is why we judge every model on accuracy and Kappa and keep the 0.5 cutoff, instead of favoring one type of error over the other.
+
 # Getting values as probabilities 
+
+KNN returns the share of neighbors that voted for the winning side, not the probability that team 1 wins. For the stacked model, every model needs to give the same thing: the probability that team 1 wins. So when KNN picked team 2, we flip the vote share (1 minus the share).
+
 ```{r}
 knn_vote_share <- attr(madness_final_knn, "prob")
 knn_prob_stacked <- ifelse(madness_final_knn == "1", knn_vote_share, 1 - knn_vote_share)
 ```
 
 
-
 # Example: Michigan is the best
+
+As an example, we use the 2022 Round of 64 game between 6 seed Colorado State (team 1) and 11 seed Michigan (team 2). Michigan won 75-63, so this was an underdog win. This game was pulled out before the train/test split, so the model never saw it. To predict it, we normalize the game using the minimum and maximum of the training data, so it is on the same scale as the games KNN compares it to.
+
 ```{r}
 # Predict the Michigan game 
 michigan_win <- readRDS("michigan_win_example.rds")
@@ -171,15 +220,17 @@ michigan_knn_probability <- ifelse(
 michigan_knn_probability
 
 ```
-The model predicts a 52% probability that Colorado state will win, which would be rounded to a 1 given a 0.5 threshold. This is WRONG. Michigan is the best, and won that game.
+
+**Comment:** KNN gives Colorado State a 52% chance of winning, which rounds to a Colorado State win with a 0.5 cutoff. This is WRONG. Michigan is the best, and won that game. It was nearly a coin flip, though: the similar past games were split almost evenly. This makes sense for KNN. On paper, Colorado State looked like a classic favorite, with the better seed and a much better record (80.6% vs. 55.9%). Most past games between a 6 seed with a great record and an 11 seed with a mediocre one went to the favorite. What made Michigan dangerous was its much harder schedule (SOS of 11.02 vs. 4.77) and higher SRS (14.26 vs. 11.51), but KNN weighs those two stats no more than any of the other 89 columns, so they could not tip the vote.
+
 
 # Saving relevant data files
-```{r}
 
+We save the test-game probabilities, the final confusion matrix, and the Michigan prediction so the stacked model and the main report can use them.
+
+```{r}
 saveRDS(knn_prob_stacked, "knn_stacked_probability.rds")
 saveRDS(knn_confusion_final, "knn_confusion.rds")
 saveRDS(michigan_knn_probability, "knn_michigan_pred.rds")
-
-
 ```
 

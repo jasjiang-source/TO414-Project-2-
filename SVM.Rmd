@@ -10,7 +10,20 @@ output:
     code_folding: hide
 ---
 
-# Load data
+# The SVM Model
+
+Our business question is whether team statistics and seeds can predict the winner of a March Madness game better than just picking the better (lower) seed. This file builds the **support vector machine (SVM)** for that question.
+
+An SVM draws the boundary that best separates team 1 wins from team 2 wins. With a linear kernel, that boundary is a weighted score: each statistic gets a weight, the weights are added up for a game, and the sign of the score decides the pick. What makes an SVM different from logistic regression is that it focuses on the hardest games to call, the close matchups near the boundary (the "support vectors"), instead of every game equally. Blowouts like a 1 seed against a 16 seed are easy and barely affect where the line goes. In March Madness, the close matchups are exactly where the money is.
+
+### Baselines to Beat
+
+Every model is scored on the same 682 test games. Always picking team 1 is right 65.8% of the time, and picking the better seed is right 71.4% of the time. Picking by seed is how most people fill out a bracket, so 71.4% is the real bar the SVM has to clear.
+
+# Loading the Training and Test Data
+
+We load the train and test sets. KSVM only does classification (picking a winner) when the outcome is a factor, so we convert `winner` to a factor.
+
 ```{r}
 library(kernlab)
 library(caret)
@@ -23,18 +36,29 @@ madness_train$winner <- as.factor(madness_train$winner)
 madness_test$winner <- as.factor(madness_test$winner)
 ```
 
-## Step 2: Training a model on the data (linear kernel)
+
+# Creating the Model (Linear Kernel)
+
+We start with the simplest SVM, a linear kernel (`vanilladot`), which draws a straight boundary. `prob.model = TRUE` lets the SVM give a probability that team 1 wins instead of just a 1 or 0, which we need for the stacked model. `ksvm()` scales every variable on its own, so we do not need to normalize the data first.
+
 ```{r}
-# begin by training a simple SVM with a linear kernel ("vanilladot")
+# Begin by training a simple SVM with a linear kernel ("vanilladot")
+set.seed(12345)
 madness_classifier <- ksvm(winner ~ ., data = madness_train,
                            kernel = "vanilladot", prob.model = TRUE)
 
 madness_classifier
 ```
 
-## Step 3: Evaluating model performance (linear kernel)
+**Comment:** The output shows how many support vectors the SVM used. These are the training games that sit closest to the boundary or on the wrong side of it, the close and surprising games. Because so many March Madness games are close calls, a large share of the training games end up as support vectors.
+
+
+# Evaluating the Model (Linear Kernel)
+
+We predict the probability that team 1 wins each test game, and pick team 1 when that probability is above 0.5.
+
 ```{r}
-# probability that team 1 wins
+# Probability that team 1 wins
 madness_predictions <- predict(madness_classifier, madness_test, type = "probabilities")[, "1"]
 
 head(madness_predictions)
@@ -47,11 +71,34 @@ svm_confusion <- confusionMatrix(
 svm_confusion
 ```
 
-## Step 4: Testing other kernels
 
-We now test two other kernels to see whether a non-linear boundary changes performance.
+## Confusion Matrix and Interpretation
 
-### RBF kernel
+In this confusion matrix, a **positive** is a team 1 win. Team 1 is the better seed in about three quarters of games, so a team 2 win is usually an underdog win.
+
+**True positives (376):** the SVM picked team 1 and team 1 won.
+
+**True negatives (144):** the SVM picked team 2 and team 2 won. Most of these are underdog wins that the SVM saw coming.
+
+**False positives (86):** the SVM picked team 1, but team 2 won. These are mostly underdog wins it missed.
+
+**False negatives (76):** the SVM picked team 2, but team 1 won.
+
+**Comment:** The linear SVM has an accuracy of **76.2%**, since it predicted 520 of the 682 test games correctly (376 team 1 wins plus 144 team 2 wins). **Kappa is 0.463.** Sensitivity (team 1 wins called correctly) is 83.2% (376 of 452), and specificity (team 2 wins called correctly) is 62.6% (144 of 230). That beats always picking team 1 (66.3%) by 9.9 percentage points and picking the better seed (70.4%) by 5.9 points, so the SVM answers our business question: the season statistics carry information the seeds miss.
+
+**Comment:** The SVM's biggest edge over the seeds is in the team 2 column. It correctly called 144 team 2 wins, and since team 2 is usually the worse seed, many of those are underdog wins. There were 202 underdog wins in the test games, and picking by seed would have missed all of them.
+
+**Comment:** For a bettor, both kinds of mistakes cost the same. You can bet on either team, so a wrong pick on team 1 loses the bet just like a wrong pick on team 2. That is why we judge every model on accuracy and Kappa and keep the 0.5 cutoff, instead of favoring one type of error over the other.
+
+
+# Improving the Model: Testing Other Kernels
+
+A linear boundary assumes each advantage simply adds up: a little better at shooting plus a little better at rebounding equals a little more likely to win. A non-linear kernel lets the boundary bend, so the model can find combinations that matter more together than apart. We test two of them to see whether a bent boundary helps.
+
+### RBF Kernel
+
+The RBF (radial basis function) kernel is the most flexible. It judges a game by how close it is to specific training games, so the boundary can take almost any shape.
+
 ```{r}
 madness_classifier_rbf <- ksvm(winner ~ ., data = madness_train,
                                kernel = "rbfdot", prob.model = TRUE)
@@ -66,7 +113,11 @@ svm_rbf_confusion <- confusionMatrix(
 svm_rbf_confusion
 ```
 
-### Polynomial kernel
+
+### Polynomial Kernel
+
+The degree 2 polynomial kernel adds every pair of statistics multiplied together, which is like adding every possible interaction (for example, shooting times rebounding) at once.
+
 ```{r}
 madness_classifier_poly <- ksvm(winner ~ ., data = madness_train,
                                 kernel = "polydot",
@@ -82,7 +133,11 @@ svm_poly_confusion <- confusionMatrix(
 svm_poly_confusion
 ```
 
-## Compare kernels
+
+## Comparing Kernels
+
+We put the three kernels side by side on the same test games.
+
 ```{r}
 kernel_comparison <- data.frame(
   Kernel = c("Linear (vanilladot)", "RBF (rbfdot)", "Polynomial, degree 2 (polydot)"),
@@ -103,7 +158,15 @@ row.names(kernel_comparison) <- NULL
 kernel_comparison
 ```
 
+**Comment:** The linear kernel is the best with the highest accuracy (76.2%) of the three. The RBF kernel drops to 71.3% and the polynomial kernel to 66.7%, which is barely better than always picking team 1 (66.3%). The drop comes from specificity: the RBF kernel calls only 48.3% of team 2 wins correctly, and the polynomial kernel only 13.9%, so it picks team 1 in almost every game. With 91 statistics and only about 682 training games, the flexible kernels have enough freedom to bend around individual training games (one team's hot shooting night, one bad matchup) instead of learning patterns that repeat. The polynomial kernel is the extreme case: adding every pair of statistics creates thousands of combinations, far more than there are games to learn them from.
+
+**Comment:** This also tells us something about basketball. Winning in March is mostly about adding up advantages: the team that is better in more areas (schedule, SRS, shooting, rebounding) usually wins. A straight boundary captures that well, so we keep the linear SVM as our final model, and it is the one we save for the stacked model.
+
+
 # Example: Michigan is the best
+
+As an example, we use the 2022 Round of 64 game between 6 seed Colorado State (team 1) and 11 seed Michigan (team 2). Michigan won 75-63, so this was an underdog win. This game was pulled out before the train/test split, so the model never saw it.
+
 ```{r}
 # Loading in example game pulled out before train/test split happened
 michigan_win <- readRDS("michigan_win_example.rds")
@@ -114,8 +177,13 @@ michigan_prediction <- predict(madness_classifier, michigan_win,type = "probabil
 michigan_prediction
 
 ```
-The KNN model predicts a 47% chance that Colorado State will beat Michigan, or a rounded prediction that Michigan wins. This is correct!
 
+**Comment:** The SVM model predicts a 46% chance that Colorado State will beat Michigan, so it picks Michigan to win. This is CORRECT! Even though Colorado State had the better seed and a much better record (80.6% vs. 55.9%), Michigan played a far harder schedule (SOS of 11.02 vs. 4.77) and had the higher SRS (14.26 vs. 11.51). Michigan's record looked mediocre because it spent the season playing Big Ten teams, while Colorado State built its record against weaker opponents. The SVM's weighted score gives credit for that, so it sees through the seed. It is still a close call at 46%, which is what we would expect for a game the bracket says the other team should win.
+
+
+# Saving Predictions and Confusion Matrix for the Stacked Model
+
+We save the linear SVM's test-game probabilities, its confusion matrix, and the Michigan prediction so the stacked model and the main report can use them.
 
 ```{r}
 saveRDS(madness_predictions, "svm_stacked_probability.rds")

@@ -341,6 +341,7 @@ For this game, the logistic regression predicts Colorado State losing, and Michi
 
 The interactions model gives Colorado State a 55% chance, so it narrowly misses this one.This is a good reminder that the most accurate model overall will not be right in every game, and is one reason to combine models in the stacked model.
 
+# Saving Data Files
 
 ```{r}
 saveRDS(logConfusionMatrix, "logistic_confusion_v2.rds")

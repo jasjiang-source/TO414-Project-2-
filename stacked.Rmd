@@ -9,17 +9,31 @@ output:
     code_folding: hide
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
-```
+# The Stacked Model
 
-# Load in testing data
+Our business question is whether team statistics and seeds can predict the winner of a March Madness game better than just picking the better (lower) seed. This file combines all six of our models into one **stacked model**.
+
+Each of our six models (logistic regression, KNN, ANN, SVM, decision tree, and random forest) looks at the same games in a different way, and each one gets different games wrong. The stacked model is a decision tree that takes the six models' predictions as its inputs and learns which models to trust, and when. In basketball terms, it is like a head coach listening to six assistant coaches: instead of just counting votes, the coach learns that one assistant is great at spotting dangerous underdogs while another is reliable on games between two top seeds.
+
+At the end, we saved the stacked model's predictions as stacked_predictions.rds for the financial model.
+
+
+### Baselines to Beat
+
+On the 682 test games, always picking team 1 is right 66.3% of the time, and picking the better seed is right 70.4% of the time. Picking by seed is how most people fill out a bracket, so 70.4% is the real bar the stacked model has to clear.
+
+
+# Loading the Test Data
+
+We load the train and test sets saved by `Data_Cleaning.Rmd`. The stacked model only uses the test games, because those are the games every individual model made predictions on without having seen them in training.
+
 ```{r}
 madness_train <- readRDS("training_data.rds")
 madness_test <- readRDS("testing_data.rds")
 ```
 
-# Loading in the probability results of each model
+
+# Loading Each Model's Predictions
 
 ```{r}
 ann_pred <- readRDS("ANN_stacked_probability.rds")
@@ -31,7 +45,10 @@ logistic_pred <- readRDS("logistic_stacked_prob_v2.rds")
 ```
 
 
-## Turning into data frame
+## Building the Stacked Data Frame
+
+We put the six probabilities side by side with the actual winner, so each row is one test game: six model opinions plus the real result. We then split these 682 games again, 70% to train the stacked model and 30% to test it. The stacked model has to be tested on games it did not learn from, just like every other model.
+
 ```{r}
 madness_predictions <- data.frame(ann_pred, knn_pred, decision_tree_pred, svm_pred, rf_pred, logistic_pred, winner = madness_test$winner)
 
@@ -44,12 +61,14 @@ train_rows <- sample(
 
 train_predictions <- madness_predictions[train_rows, ]
 test_predictions  <- madness_predictions[-train_rows, ]
-
-
 ```
 
+**Comment:** This leaves about 477 games to train the stacked model and 205 games to test it. The stacked test set is much smaller than the 682 games the individual models were tested on, so its accuracy will move more from game to game, which we keep in mind when comparing it to the other models.
 
-# Running decision tree
+
+# Creating the Stacked Model
+
+We use a C5.0 decision tree as the stacked model. A tree is a good fit here because it can learn rules like "if the SVM and logistic model are both confident, go with them. If they disagree, check the random forest," and we can plot those rules to see what it learned.
 
 ```{r}
 library(C50)
@@ -58,8 +77,12 @@ stacked_model <- C5.0(as.factor(winner) ~ ., data = train_predictions)
 plot(stacked_model)
 ```
 
+**Comment:** The tree turned out to be very simple: it has only one split, on the logistic model's probability. If the logistic model gives team 1 a 29.9% chance or less, the stacked model picks team 2; otherwise it picks team 1. On the 477 stacked training games, this one rule was right 79.0% of the time. None of the other five models appear in the tree, which means that once the stacked model knew the logistic model's opinion, the other models did not add enough to be worth another split. The logistic model is the most accurate of the six inputs (76.8% on the full test set), and the others mostly agree with it, so the stacked model simply learned to trust it. The interesting part is the cutoff: the stacked model only picks team 2 when the logistic model is fairly confident (team 1 at 30% or less), instead of at 50%. In basketball terms, it only backs the underdog when the evidence is strong.
 
-# Confusion matrix?
+
+# Confusion Matrix and Interpretation
+
+We predict the 205 stacked test games and compare the picks to the actual winners.
 
 ```{r}
 stacked_pred <- predict(stacked_model, test_predictions)
@@ -73,7 +96,30 @@ stacked_confusion <- confusionMatrix(
 
 stacked_confusion
 ```
+
+In this confusion matrix, a **positive** is a team 1 win. Team 1 is the better seed in about three quarters of games, so a team 2 win is usually an underdog win.
+
+**True positives (119):** the stacked model picked team 1 and team 1 won.
+
+**True negatives (38):** the stacked model picked team 2 and team 2 won. Most of these are underdog wins that it saw coming.
+
+**False positives (34):** the stacked model picked team 1, but team 2 won. These are mostly underdog wins it missed.
+
+**False negatives (14):** the stacked model picked team 2, but team 1 won.
+
+**Comment:** The stacked model has an accuracy of **76.6%**, since it predicted 157 of the 205 stacked test games correctly (119 team 1 wins plus 38 team 2 wins). **Kappa is 0.451.** On these 205 games, team 1 won 133, so always picking team 1 would be right 64.9% of the time, and picking the better seed would be right 69.3% of the time (142 games). The stacked model beats the seed pick by 15 games, or 7.3 percentage points.
+
+**Comment:** Sensitivity (team 1 wins called correctly) is 89.5% (119 of 133), and specificity (team 2 wins called correctly) is 52.8% (38 of 72). The stacked model is very reliable when it backs team 1: it only picked against team 1 wrongly 14 times. It still misses about half of team 2's wins, because underdog wins are the hardest games to call for every model.
+
+**Comment:** Because the tree only uses the logistic model, the stacked model is really the logistic model with a different cutoff. On these same 205 games, the logistic model on its own with a 0.5 cutoff gets 159 right, 2 more than the stacked model. So on our data, stacking did not add accuracy beyond our best single model. The six models make similar mistakes (they all lean toward team 1 and all miss about half of the underdog wins), so there was not much for the stacked model to gain by combining them. With only 477 games to learn from, a more complex stacked tree would also risk overfitting.
+
+**Comment:** For a bettor, both kinds of mistakes cost the same. You can bet on either team, so a wrong pick on team 1 loses the bet just like a wrong pick on team 2. That is why we judge the stacked model on accuracy and Kappa and keep the default cutoff, instead of favoring one type of error over the other.
+
+
 # Example: Michigan is the best
+
+As an example, we use the 2022 Round of 64 game between 6 seed Colorado State (team 1) and 11 seed Michigan (team 2). Michigan won 75-63, so this was an underdog win. This game was pulled out before any train/test split, so none of the models saw it. We load each model's probability for this game and feed all six into the stacked model.
+
 ```{r}
 #Load in the michigan game
 michigan_win <- readRDS("michigan_win_example.rds")
@@ -102,10 +148,15 @@ michigan_prediction <- predict(stacked_model, newdata = michigan_predictions)
 michigan_prediction
 
 ```
-The stacked model predicts that Colorado State will lose against Michigan. This is correct! Michigan, 11th seed, pulls through as an underdog and beats the 6th seed Colorado State. 
+**Comment:** The individual models were split 3 to 3 on this game. The ANN (almost 0% for Colorado State), the SVM (48%), and the logistic model (13%) picked Michigan, while KNN (52%), the random forest (52.5%), and the decision tree (64%) picked Colorado State. The logistic model's 13% is well below the stacked model's 29.9% cutoff, so the stacked model predicts that Colorado State will lose to Michigan. This is CORRECT! Michigan, the 11 seed, pulls through as the underdog and beats the 6 seed Colorado State.
+
+**Comment:** Colorado State had the better seed and a much better record (80.6% vs. 55.9%), which fooled the models that lean on records and on picking team 1. Michigan had played a far harder schedule (SOS of 11.02 vs. 4.77) and had the higher SRS (14.26 vs. 11.51), which the logistic model picked up on. The three models that picked Colorado State were all only mildly confident (52% to 64%), while the logistic model was very confident in Michigan. Instead of a simple 3 to 3 vote, the stacked model goes with the model it learned to trust, and gets the underdog win right.
 
 
 # Saving Files
+
+We save the stacked confusion matrix, the predictions for the financial model, and the Michigan prediction. The row_id variable is each game's row number in the original csv, which the financial model uses to look up that game's betting odds.
+
 ```{r}
 saveRDS(stacked_confusion, "stacked_confusion.rds")
 
@@ -121,6 +172,3 @@ saveRDS(stacked_results, "stacked_predictions.rds")
 
 saveRDS(michigan_prediction, "stacked_michigan_pred.rds")
 ```
-
-
-

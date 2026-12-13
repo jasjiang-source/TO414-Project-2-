@@ -10,8 +10,18 @@ output:
     code_folding: hide
 ---
 
-# Load data
-```{r, message=FALSE}
+# The Decision Tree Model
+
+Our business question is whether team statistics and seeds can predict the winner of a March Madness game better than just picking the better (lower) seed. This file builds the **decision tree** for that question, using the C5.0 algorithm from class.
+
+A decision tree predicts a game by asking a series of yes/no questions, like "Did team 2 play a tough schedule?" and then "Did team 2 win at least 77% of its games?", until it reaches a pick. This is very close to how a fan reasons through a bracket, which makes trees the easiest model to explain. The risk is that a tree can keep asking more and more specific questions until it is just memorizing the training games.
+
+
+# Loading the Training and Test Data
+
+We load the train and test sets saved. C5.0 only builds a classification tree (picking a winner) when the outcome is a factor, so we convert `winner` to a factor.
+
+```{r}
 library(C50)
 library(caret)
 library(ggplot2)
@@ -24,7 +34,8 @@ madness_train$winner <- as.factor(madness_train$winner)
 madness_test$winner <- as.factor(madness_test$winner)
 ```
 
-# Baseline: always pick the better seed
+
+# Baseline: Always Pick the Better Seed
 
 Any model has to beat the simplest strategy: pick the team with the better (lower) seed. We score that rule on the same test games every model uses.
 
@@ -34,9 +45,13 @@ seed_accuracy <- mean(seed_pick == madness_test$winner)
 seed_accuracy
 ```
 
-Picking the better seed is right `r round(100 * seed_accuracy, 1)`% of the time, so that is the bar for the decision tree.
+**Comment:** Picking the better seed is right 70.4% of the time, and always picking team 1 (who won 452 of the 682 test games) is right 66.3% of the time. Picking by seed is how most people fill out a bracket, so 70.4% is the real bar the decision tree has to clear.
 
-# Basic decision tree
+
+# Creating the Basic Decision Tree
+
+We start with a single C5.0 tree using all 91 statistics and the default settings.
+
 ```{r}
 tree_model <- C5.0(winner ~ ., data = madness_train)
 
@@ -46,17 +61,20 @@ tree_confusion <- confusionMatrix(tree_pred, madness_test$winner, positive = "1"
 tree_confusion
 ```
 
-The single tree has `r tree_model$size` leaves and is right `r round(100 * tree_confusion$overall["Accuracy"], 1)`% of the time, which is worse than picking the better seed. One tree grown on `r nrow(madness_train)` games and `r ncol(madness_train) - 1` variables fits the training games too closely, so we need to tune it.
+**Comment:** The single tree has 64 leaves and is right only 64.7% of the time (Kappa 0.220), which is worse than picking the better seed (70.4%) and even worse than always picking team 1 (66.3%). One tree grown on 681 games and 91 variables fits the training games too closely: it keeps splitting until each small group of games is "explained," including games that were decided by a hot shooting night or a last-second shot. Those splits do not repeat in new games, so we need to tune the tree.
 
-# Tuning the model with cross-validation
+
+# Improving the Model and Tuning with Cross-Validation
 
 C5.0 has three settings that matter:
 
-- **Boosting trials:** how many trees vote together. Each new tree focuses on the games the earlier trees got wrong.
-- **Model type:** a tree, or a set of simpler if-then rules taken from the tree.
-- **Winnowing:** whether C5.0 drops variables that do not help before it builds the model, which matters with 91 variables.
+**Boosting trials:** how many trees vote together. Each new tree focuses on the games the earlier trees got wrong.
 
-We choose these with 10-fold cross-validation on the **training data only**. The test games are never used to pick the settings, so the final test accuracy is an honest estimate.
+**Model type:** a tree, or a set of simpler if-then rules taken from the tree.
+
+**Winnowing:** whether C5.0 drops variables that do not help before it builds the model, which matters with 91 variables.
+
+We choose these with 10-fold cross-validation on the **training data only**. The training games are split into 10 groups, and each setting is trained on 9 groups and scored on the 10th, 10 times over. The test games are never used to pick the settings, so the final test accuracy is an honest estimate.
 
 ```{r, warning=FALSE}
 tune_grid <- expand.grid(trials = c(1, 5, 10, 20, 30, 50),
@@ -79,9 +97,13 @@ ggplot(tree_tuned$results, aes(x = trials, y = Accuracy, colour = model, linetyp
   theme_minimal()
 ```
 
-Winnowing helps the most: with it switched on, accuracy is higher at every number of trials, for both trees and rules. Boosting also helps, with accuracy climbing up to about 30 trials and then levelling off. The best setup is a `r tree_tuned$bestTune$model` model with winnowing and `r tree_tuned$bestTune$trials` trials, at `r round(100 * max(tree_tuned$results$Accuracy), 1)`% cross-validated accuracy. With so many overlapping statistics (points, shooting percentages, ratings), dropping the redundant ones lets the model focus on the variables that carry real signal.
+**Comment:** Winnowing helps the most: with it switched on, cross-validated accuracy is higher at every number of trials, for both trees and rules. Boosting also helps, with accuracy climbing from 67.1% at 1 trial to its peak at 30 trials before dipping slightly at 50. The best setup is a tree model with winnowing and 30 boosting trials, at 71.2% cross-validated accuracy (Kappa 0.367). This makes sense for our data. Many of our 91 statistics say almost the same thing (points, field goal %, effective FG %, and offensive rating all measure scoring), so dropping the redundant ones lets the model focus on the variables that carry real signal. Boosting helps because each new tree concentrates on the games the earlier ones missed, which are mostly the close games and underdog wins.
 
-# Final model on the test games
+
+# Final Model on the Test Games
+
+We use the tuned model to predict the test games and save the probability that team 1 wins each game for the stacked model.
+
 ```{r}
 final_pred <- predict(tree_tuned, madness_test)
 
@@ -102,19 +124,33 @@ false_pos <- cm["1", "0"]
 false_neg <- cm["0", "1"]
 ```
 
-## Interpreting the confusion matrix
 
-- **Accuracy:** the tuned model is right `r round(100 * final_confusion$overall["Accuracy"], 1)`% of the time, against `r round(100 * seed_accuracy, 1)`% for picking the better seed and `r round(100 * tree_confusion$overall["Accuracy"], 1)`% for the untuned tree. Kappa, which adjusts for lucky guesses, rose from `r round(tree_confusion$overall["Kappa"], 3)` to `r round(final_confusion$overall["Kappa"], 3)`. Tuning fixed the overfitting, but the tree `r ifelse(final_confusion$overall["Accuracy"] > seed_accuracy, "only just beats", "still does not beat")` the seed pick. On its own, a decision tree adds little over the seed, so its main use is as one input to the stacked model.
-- **Correct picks:** `r true_pos` team 1 wins and `r true_neg` team 1 losses.
-- **False positives (`r false_pos`):** the model backed team 1 and team 1 lost. For a bettor, this is a losing bet on the favourite or on an upset that never happened.
-- **False negatives (`r false_neg`):** the model picked against team 1 and team 1 won.
-- **Sensitivity vs. specificity:** the model catches `r round(100 * final_confusion$byClass["Sensitivity"], 1)`% of team 1 wins but only `r round(100 * final_confusion$byClass["Specificity"], 1)`% of team 1 losses. Team 1 is the better seed in `r round(100 * mean(madness_test$seed.1 < madness_test$seed.2))`% of test games, so the model leans towards team 1 and is weaker at spotting upsets.
+## Confusion Matrix and Interpretation
+
+In this confusion matrix, a **positive** is a team 1 win. Team 1 is the better seed in about three quarters of games, so a team 2 win is usually an underdog win.
+
+**True positives (359):** the tree picked team 1 and team 1 won.
+
+**True negatives (118):** the tree picked team 2 and team 2 won. Most of these are underdog wins that the tree saw coming.
+
+**False positives (112):** the tree picked team 1, but team 2 won. These are mostly underdog wins it missed.
+
+**False negatives (93):** the tree picked team 2, but team 1 won.
+
+**Comment:** The tuned model has an accuracy of **69.9%**, since it predicted 477 of the 682 test games correctly (359 team 1 wins plus 118 team 2 wins). **Kappa is 0.314**, much better than the untuned tree (64.7% and 0.220), so tuning fixed most of the overfitting. However, 69.9% is still 3 games short of picking the better seed (70.4%), so on its own the decision tree adds nothing over the seed. Its main use is as one input to the stacked model.
+
+**Comment:** Sensitivity (team 1 wins called correctly) is 79.4% (359 of 452), but specificity (team 2 wins called correctly) is only 51.3% (118 of 230). Like the seeds, the tree leans toward team 1, the usual favorite, and is weaker at spotting underdog wins.
+
 
 ## Why there is no cost matrix
 
 A bettor can bet on either team, so a wrong "team 1 wins" pick costs the same as a wrong "team 1 loses" pick. Because false positives and false negatives are equally costly, we use no cost matrix and a 0.5 cutoff, and judge the model on accuracy. A cost matrix would only help if one kind of mistake were more expensive, for example if we only ever bet on upsets.
 
-# Which variables drive the model?
+
+# Which Variables Drive the Model?
+
+To see what the tuned model relies on, we count how often each variable is used in a split across all 30 boosted trees.
+
 ```{r, fig.width=8, fig.height=5}
 # "splits" = share of all splits in the 30 boosted rule sets that use each variable
 importance <- C5imp(tree_tuned$finalModel, metric = "splits")
@@ -131,12 +167,15 @@ ggplot(top_vars, aes(x = reorder(variable, Overall), y = Overall)) +
 
 Variables ending in `.1` describe team 1 and `.2` describe team 2.
 
-- **Strength of schedule comes first:** how hard each team's season was (`sos`) is the most used variable. A team with a good record against weak opponents is less of a threat than its record suggests.
-- **Records tell the story:** team 2's winning percentage and each team's home and road records are near the top. They capture how good a team really is, which is also what the seed tries to measure.
-- **Seed itself is not in the top 10:** the model uses the statistics behind the seed instead of the seed number.
-- **It studies the underdog:** the two most used variables both describe team 2, which is usually the worse seed. Much of the model's work is judging whether the underdog is good enough to pull off an upset.
+**Strength of schedule comes first:** how hard each team's season was (`sos`) is the most used variable. A team with a good record against weak opponents is less of a threat than its record suggests.
 
-# Illustration: a small readable tree
+**Records tell the story:** team 2's winning percentage and each team's home and road records are near the top. They capture how good a team really is, which is also what the seed tries to measure.
+
+**Seed itself is not in the top 10:** the model uses the statistics behind the seed instead of the seed number.
+
+**It studies the underdog:** the two most used variables both describe team 2, which is usually the worse seed. Much of the model's work is judging whether the underdog is good enough to pull off an upset.
+
+# Illustration: A Small Readable Tree
 
 The tuned model is 30 boosted rule sets, which cannot be drawn. To show how a tree splits games, here is a single tree limited to 3 levels. It is an illustration only, not the model we use.
 
@@ -152,9 +191,12 @@ rpart.plot(small_tree, type = 2, extra = 104,
 
 Each box shows the predicted winner, the share of games in that group that each side won, and the share of all training games that fall in it.
 
-The first split is on team 2's strength of schedule. When team 2 played a weak schedule, team 1 wins 90% of the time. When team 2 played a tough schedule, the tree looks at team 2's record: if team 2 won at least 77% of its games, team 2 wins 67% of those matchups. A team 2 that played a tough schedule and still won most of its games is the underdog most likely to pull off an upset.
+**Comment:** The first split is on team 2's strength of schedule. When team 2 played a weak schedule, team 1 wins 90% of the time. When team 2 played a tough schedule, the tree looks at team 2's record: if team 2 won at least 77% of its games, team 2 wins 67% of those matchups. A team 2 that played a tough schedule and still won most of its games is the underdog most likely to pull off an upset.
 
 # Example: Michigan is the best
+
+As an example, we use the 2022 Round of 64 game between 6 seed Colorado State (team 1) and 11 seed Michigan (team 2). Michigan won 75-63, so this was an underdog win. This game was pulled out before the train/test split, so the model never saw it.
+
 ```{r}
 # Loading in example game pulled out before train/test split happened
 michigan_win <- readRDS("michigan_win_example.rds")
@@ -165,11 +207,15 @@ michigan_prediction <- as.vector(predict(tree_tuned, michigan_win, type="prob")[
 michigan_prediction
 
 ```
-The decision tree predicts a 63% chance that Colorado state will beat Michigan, or a rounded prediction of "1", that Colorado state will win. This is wrong- Michigan wins!
 
-# Saving files for the stacked model
+**Comment:** The decision tree predicts a 64% chance that Colorado State will beat Michigan, so it picks Colorado State. This is WRONG. Michigan wins! Michigan did play a much tougher schedule (SOS of 11.02 vs. 4.77), which is the first thing our small tree checks, but its record was only 55.9%, well below the 77% the tree looks for in a dangerous underdog. Colorado State, meanwhile, had a strong 80.6% record. Rules built on records and win thresholds see a mediocre 11 seed against a strong 6 seed, so they side with Colorado State. What the tree misses is that Michigan's record was low because it played Big Ten teams all season, which its higher SRS (14.26 vs. 11.51) shows.
+
+
+# Saving Predictions and Confusion Matrix for the Stacked Model
+
+We save the test-game probabilities, the final confusion matrix, and the Michigan prediction so the stacked model and the main report can use them.
+
 ```{r}
-
 saveRDS(tree_prob_stacked, "tree_stacked_probability.rds")
 saveRDS(final_confusion, "tree_confusion.rds")
 saveRDS(michigan_prediction, "tree_michigan_prediction.rds")

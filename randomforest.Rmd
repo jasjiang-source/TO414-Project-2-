@@ -10,13 +10,35 @@ output:
     code_folding: hide
 ---
 
-# Loading in the cleaned and split data
+# The Random Forest Model
+
+Our business question is whether team statistics and seeds can predict the winner of a March Madness game better than just picking the better (lower) seed. This file builds the **random forest** for that question.
+
+A random forest grows hundreds of decision trees and lets them vote. Each tree is trained on a different random sample of the training games, and at each split it can only look at a random handful of the statistics. That forces the trees to be different from each other: one tree might lean on strength of schedule, another on rebounding, another on three-point shooting. It works like a panel of bracket experts who each focus on different things. Any single expert can be fooled, but the majority vote is much harder to fool.
+
+
+### Baselines to Beat
+
+Every model is scored on the same 682 test games. Team 1 won 452 of them, so always picking team 1 is right 66.3% of the time, and picking the better seed is right 70.4% of the time. Picking by seed is how most people fill out a bracket, so 70.4% is the real bar the random forest has to clear.
+
+
+# Loading the Training and Test Data
+
+We load the train and test sets. Trees split on one variable at a time, so unlike KNN and the ANN, the random forest does not need the data to be normalized.
+
+
+# Loading the Training and Test Data
+
 ```{r}
 madness_train <- readRDS("training_data.rds")
 madness_test <- readRDS("testing_data.rds")
 ```
 
-# Optimize number of trees for Random Forest model
+
+# Choosing the Number of Trees
+
+More trees never make a random forest worse, but after a point they stop helping and only make it slower. To find that point, we grow a large forest of 2,000 trees and plot the out-of-bag (OOB) error. Each tree leaves out about a third of the training games when it is built, so those left-out games work like a free test set for that tree.
+
 ```{r}
 library(randomForest)
 
@@ -31,9 +53,14 @@ rf_model <- randomForest(
 # Plot OOB error as the number of trees increases
 plot(rf_model, main = "Random Forest OOB Error")
 ```
+
 The overall error, pictured by the black line levels off around 400, implying that adding more trees does not help it much, and levels off around 0.3. The green line is the error for class 0, which is the error for class "0" which levels off around 0.15, and the red line is the error for class 1, which levels off around 0.5 This implies that the random forest model is better at predicting losses than wins. Overall 400 trees will be used for the random forest model for speed, since more trees does not improve predictive power. 
 
-#Create Random Forest Model and Display Variable Importance Plot
+
+# Creating the Final Model
+
+We rebuild the forest with 400 trees and the same seed so the results can be reproduced.
+
 ```{r}
 set.seed(12345)
 
@@ -47,17 +74,26 @@ importance(rf_model)
 varImpPlot(rf_model)
 ```
 
+**Comment:** The variable importance plot ranks each statistic by how much it improves the trees' splits (MeanDecreaseGini). The statistics near the top are the ones the forest relies on most to separate winners from losers. The top of the list is made up of strength measures: SRS, strength of schedule, seed, and win % for each team. Shooting, rebounding, and turnover stats sit much further down. This matches our data visualization: how good a team really is, and who it played to get there, matter more than any single shooting or rebounding stat. Team 2's SRS and strength of schedule rank especially high, because team 2 is usually the underdog, and the key question in most games is whether the underdog is good enough to win.
 
 
-# Test Random Forest Model
+# Predicting on the Test Data
+
+For each test game, the random forest gives the share of its 400 trees that voted for team 1. We use that share as the probability that team 1 wins.
+
+
 ```{r}
-# probability that team 1 wins
+# Probability that team 1 wins
 rf_pred <- predict(rf_model, madness_test, type = "prob")[, "1"]
 
 head(rf_pred)
 ```
 
-# Create Confusion Matrix for Random Forest Model
+
+# Confusion Matrix and Interpretation
+
+We pick team 1 when more than half of the trees voted for it (probability above 0.5).
+
 ```{r}
 library(caret)
 
@@ -70,7 +106,27 @@ rf_confusion <- confusionMatrix(
 rf_confusion
 ```
 
+In this confusion matrix, a **positive** is a team 1 win. Team 1 is the better seed in about three quarters of games, so a team 2 win is usually an underdog win.
+
+**True positives (378):** the forest picked team 1 and team 1 won.
+
+**True negatives (103):** the forest picked team 2 and team 2 won. Most of these are underdog wins that the forest saw coming.
+
+**False positives (127):** the forest picked team 1, but team 2 won. These are mostly underdog wins it missed.
+
+**False negatives (74):** the forest picked team 2, but team 1 won.
+
+**Comment:** The random forest has an accuracy of **70.5%**, since it predicted 481 of the 682 test games correctly (378 team 1 wins plus 103 team 2 wins). **Kappa is 0.301.** That beats always picking team 1 (66.3%), but it only ties picking the better seed (70.4%), with just 1 more correct game out of 682.
+
+**Comment:** The confusion matrix shows the same lean we saw in the OOB plot. Sensitivity (team 1 wins called correctly) is very high at 83.6% (378 of 452), but specificity (team 2 wins called correctly) is only 44.8% (103 of 230), so the forest misses more than half of team 2's wins. Its Kappa (0.301) is much lower than the SVM's (0.439), because much of its accuracy comes from picking team 1, which is right most of the time anyway. In basketball terms, the forest behaves a lot like a fan who mostly picks favorites: it is rarely embarrassed, but it does not find many underdog wins.
+
+**Comment:** For a bettor, both kinds of mistakes cost the same. You can bet on either team, so a wrong pick on team 1 loses the bet just like a wrong pick on team 2. That is why we judge every model on accuracy and Kappa and keep the 0.5 cutoff, instead of favoring one type of error over the other.
+
+
 # Example: Michigan is the best
+
+As an example, we use the 2022 Round of 64 game between 6 seed Colorado State (team 1) and 11 seed Michigan (team 2). Michigan won 75-63, so this was an underdog win. This game was pulled out before the train/test split, so the model never saw it.
+
 ```{r}
 # Loading in example game pulled out before train/test split happened
 michigan_win <- readRDS("michigan_win_example.rds")
@@ -81,9 +137,14 @@ michigan_prediction <- predict(rf_model, michigan_win,type = "prob")[, "1"]
 michigan_prediction
 
 ```
-The model predicts a 52% chance of Colorado State winning against Michigan, which would round to a value of 1, that Colorado State wins. This is wrong. Michigan beat them as the underdog. 
 
-# Saving relevant data files
+**Comment:** **Comment:** 52.5% of the trees (210 of 400) voted for Colorado State, so the forest picks Colorado State to win. This is WRONG. Michigan beat them as the underdog. The vote was almost an even split, which shows the trees disagreed. Trees that split on records or seeds saw Colorado State's better seed and much better record (80.6% vs. 55.9%) and voted for them. Trees that split on strength measures saw Michigan's far harder schedule (SOS of 11.02 vs. 4.77) and higher SRS (14.26 vs. 11.51) and voted for Michigan. With the forest's lean toward team 1, the favorite won the vote by a hair.
+
+
+# Saving Predictions and Confusion Matrix for the Stacked Model
+
+We save the test-game probabilities, the confusion matrix, and the Michigan prediction so the stacked model and the main report can use them.
+
 ```{r}
 saveRDS(rf_pred, "rf_stacked_probability.rds")
 saveRDS(rf_confusion, "rf_confusion.rds")
